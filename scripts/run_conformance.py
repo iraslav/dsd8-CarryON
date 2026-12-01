@@ -18,6 +18,7 @@ Usage:
     python3 scripts/run_conformance.py sample01_multiply # one test, by stem
 """
 import argparse
+import os
 import pathlib
 import shutil
 import subprocess
@@ -34,7 +35,7 @@ BUILD_DIR = REPO_ROOT / "build" / "conformance"
 RTL_SOURCES = [
     "dsd8_cpu.v", "prog_counter.v", "instr_memory.v", "instr_decoder.v",
     "register_file.v", "alu.v", "flags_reg.v", "data_memory.v",
-    "control_unit.v", "io_bus.v",
+    "control_unit.v", "io_bus.v", "fpu_add.v", "fpu_mul.v", "fpu_top.v",
 ]
 
 
@@ -52,6 +53,17 @@ def run(cmd, **kwargs):
         )
 
 
+def tool_path(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    if sys.platform == "win32":
+        candidate = pathlib.Path(r"C:\iverilog\bin") / f"{name}.exe"
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
 def assemble_and_simulate_gold(asm_path, work_dir):
     hex_path = work_dir / (asm_path.stem + ".hex")
     gold_path = work_dir / (asm_path.stem + ".gold.trace")
@@ -67,7 +79,7 @@ def assemble_and_simulate_gold(asm_path, work_dir):
     return hex_path, gold_path, None
 
 
-def compile_and_simulate_dut(hex_path, work_dir, test_name):
+def compile_and_simulate_dut(hex_path, work_dir, test_name, tools, vcd_path=None):
     dut_trace = work_dir / (test_name + ".dut.trace")
     sim_bin = work_dir / (test_name + ".vvp")
 
@@ -76,16 +88,27 @@ def compile_and_simulate_dut(hex_path, work_dir, test_name):
         if not pathlib.Path(src).exists():
             return None, f"missing source file: {src}"
 
+    # Icarus on Windows can ignore a defparam IMAGE override even when the path is
+    # quoted correctly. Keep a repo-root fallback file so instr_memory still sees a
+    # valid default image when the override is not honoured.
+    fallback_hex = REPO_ROOT / "program.hex"
+    fallback_hex.write_bytes(hex_path.read_bytes())
+
+    hex_arg = str(hex_path).replace("\\", "/")
+    trace_arg = str(dut_trace).replace("\\", "/")
+
     compile_cmd = [
-        "iverilog", "-g2005", "-o", str(sim_bin),
-        f"-Ptb_dsd8.imem.IMAGE=\"{hex_path}\"",
-        f"-Ptb_dsd8.TRACE_FILE=\"{dut_trace}\"",
-    ] + sources
+        tools["iverilog"], "-g2005", "-o", str(sim_bin),
+        f"-Ptb_dsd8.TRACE_FILE=\"{trace_arg}\"",
+    ]
+    if vcd_path is not None:
+        compile_cmd.append(f"-Ptb_dsd8.VCD_FILE=\"{str(vcd_path).replace(chr(92), '/')}\"")
+    compile_cmd += sources
     r = run(compile_cmd)
     if r.returncode != 0:
         return None, f"iverilog compile failed:\n{r.stdout}{r.stderr}"
 
-    r = run(["vvp", str(sim_bin)])
+    r = run([tools["vvp"], str(sim_bin)])
     if r.returncode != 0:
         return None, f"vvp simulation failed:\n{r.stdout}{r.stderr}"
 
@@ -112,19 +135,29 @@ def first_diff(gold_path, dut_path):
 def main():
     ap = argparse.ArgumentParser(description="Run the DSD-8 conformance suite")
     ap.add_argument("filter", nargs="?", help="only run the test whose filename stem matches this")
+    ap.add_argument("--dir", default=str(TESTS_DIR),
+                    help="directory containing assembly programs")
+    ap.add_argument("--report", help="write the result table to a text file")
+    ap.add_argument("--vcd", help="write an RTL waveform VCD; use with one filtered test")
     args = ap.parse_args()
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    asm_files = sorted(TESTS_DIR.glob("*.asm"))
+    os.chdir(REPO_ROOT)
+    tests_dir = pathlib.Path(args.dir).resolve()
+    asm_files = sorted(tests_dir.glob("*.asm"))
     if args.filter:
         asm_files = [p for p in asm_files if args.filter in p.stem]
 
     if not asm_files:
-        print(f"no test programs found under {TESTS_DIR}", file=sys.stderr)
+        print(f"no test programs found under {tests_dir}", file=sys.stderr)
+        sys.exit(2)
+    if args.vcd and len(asm_files) != 1:
+        print("--vcd requires exactly one filtered test program", file=sys.stderr)
         sys.exit(2)
 
-    for tool in ("iverilog", "vvp"):
-        if shutil.which(tool) is None:
+    tools = {tool: tool_path(tool) for tool in ("iverilog", "vvp")}
+    for tool, path in tools.items():
+        if path is None:
             print(f"error: '{tool}' is not installed or not on PATH.", file=sys.stderr)
             print("Install Icarus Verilog first, e.g.: sudo apt-get install iverilog", file=sys.stderr)
             sys.exit(3)
@@ -138,7 +171,10 @@ def main():
                 results.append((name, "ERROR", err))
                 continue
 
-            dut_path, err = compile_and_simulate_dut(hex_path, BUILD_DIR, name)
+            vcd_path = pathlib.Path(args.vcd).resolve() if args.vcd else None
+            if vcd_path:
+                vcd_path.parent.mkdir(parents=True, exist_ok=True)
+            dut_path, err = compile_and_simulate_dut(hex_path, BUILD_DIR, name, tools, vcd_path)
             if err:
                 results.append((name, "ERROR", err))
                 continue
@@ -151,20 +187,28 @@ def main():
         except ToolNotFound as e:
             results.append((name, "ERROR", str(e)))
 
+    output = ["", f"{'TEST':30s} RESULT", "-" * 50]
     print()
     print(f"{'TEST':30s} RESULT")
     print("-" * 50)
     n_pass = 0
     for name, status, detail in results:
         print(f"{name:30s} {status}")
+        output.append(f"{name:30s} {status}")
         if status == "PASS":
             n_pass += 1
         elif detail:
             for line in detail.splitlines():
                 print(f"    {line}")
+                output.append(f"    {line}")
     print("-" * 50)
     print(f"{n_pass} / {len(results)} passed")
     print()
+    output.extend(["-" * 50, f"{n_pass} / {len(results)} passed", ""])
+    if args.report:
+        pathlib.Path(args.report).write_text(
+            f"DSD-8 conformance report -- {tests_dir}\n" + "\n".join(output)
+        )
 
     sys.exit(0 if n_pass == len(results) else 1)
 
