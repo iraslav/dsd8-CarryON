@@ -1,0 +1,18 @@
+; Team-authored binary16 FPU test: operation control 0x03.
+LDI R0, 0x00
+LDI R1, 0x40
+OUT 0x50, R0
+OUT 0x51, R1
+LDI R0, 0x00
+LDI R1, 0x3e
+OUT 0x52, R0
+OUT 0x53, R1
+LDI R0, 0x03
+OUT 0x54, R0
+WAIT: IN R2, 0x55
+LDI R3, 0x02
+AND R4, R2, R3
+BEQ WAIT
+IN R6, 0x56
+IN R7, 0x57
+HLT

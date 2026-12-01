@@ -1,0 +1,3 @@
+LDI R0, 0x5B
+OUT 0x02, R0
+HLT
