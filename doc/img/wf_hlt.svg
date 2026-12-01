@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="305" height="594" viewBox="0 0 305 594">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="18" y="28" font-family="Arial" font-size="18" font-weight="bold">WF HLT</text>
+<text x="18" y="50" font-family="Arial" font-size="12" fill="#455468">Icarus VCD samples after active clock edges. Cycle labels start after reset release.</text>
+<line x1="172" y1="60" x2="172" y2="566" stroke="#d7dee7" stroke-width="1"/>
+<text x="199.0" y="54" text-anchor="middle" font-family="Arial" font-size="11" fill="#334155">1</text>
+<line x1="226" y1="60" x2="226" y2="566" stroke="#d7dee7" stroke-width="1"/>
+<text x="253.0" y="54" text-anchor="middle" font-family="Arial" font-size="11" fill="#334155">2</text>
+<line x1="280" y1="60" x2="280" y2="566" stroke="#d7dee7" stroke-width="1"/>
+<text x="12" y="91" font-family="Arial" font-size="12" fill="#1f2937">clk</text>
+<line x1="172" y1="103" x2="293" y2="103" stroke="#edf0f4"/>
+<path d="M172 96 V79 H199.0 V96 H226" fill="none" stroke="#2563eb" stroke-width="2"/>
+<path d="M226 96 V79 H253.0 V96 H280" fill="none" stroke="#2563eb" stroke-width="2"/>
+<text x="12" y="123" font-family="Arial" font-size="12" fill="#1f2937">pc</text>
+<line x1="172" y1="135" x2="293" y2="135" stroke="#edf0f4"/>
+<rect x="173" y="108" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="199.0" y="124" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">0000</text>
+<rect x="227" y="108" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="253.0" y="124" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">0000</text>
+<text x="12" y="155" font-family="Arial" font-size="12" fill="#1f2937">instruction</text>
+<line x1="172" y1="167" x2="293" y2="167" stroke="#edf0f4"/>
+<rect x="173" y="140" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="199.0" y="156" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">F000</text>
+<rect x="227" y="140" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="253.0" y="156" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">F000</text>
+<text x="12" y="187" font-family="Arial" font-size="12" fill="#1f2937">pc_load</text>
+<line x1="172" y1="199" x2="293" y2="199" stroke="#edf0f4"/>
+<path d="M172 192 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="187" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 192 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="187" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="219" font-family="Arial" font-size="12" fill="#1f2937">rf_we</text>
+<line x1="172" y1="231" x2="293" y2="231" stroke="#edf0f4"/>
+<path d="M172 224 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="219" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 224 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="219" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="251" font-family="Arial" font-size="12" fill="#1f2937">mem_we</text>
+<line x1="172" y1="263" x2="293" y2="263" stroke="#edf0f4"/>
+<path d="M172 256 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="251" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 256 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="251" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="283" font-family="Arial" font-size="12" fill="#1f2937">flags_we</text>
+<line x1="172" y1="295" x2="293" y2="295" stroke="#edf0f4"/>
+<path d="M172 288 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="283" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 288 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="283" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="315" font-family="Arial" font-size="12" fill="#1f2937">register write</text>
+<line x1="172" y1="327" x2="293" y2="327" stroke="#edf0f4"/>
+<path d="M172 320 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="315" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 320 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="315" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="347" font-family="Arial" font-size="12" fill="#1f2937">flags</text>
+<line x1="172" y1="359" x2="293" y2="359" stroke="#edf0f4"/>
+<rect x="173" y="332" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="199.0" y="348" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">0000</text>
+<rect x="227" y="332" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="253.0" y="348" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">0000</text>
+<text x="12" y="379" font-family="Arial" font-size="12" fill="#1f2937">io_port</text>
+<line x1="172" y1="391" x2="293" y2="391" stroke="#edf0f4"/>
+<rect x="173" y="364" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="199.0" y="380" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">00</text>
+<rect x="227" y="364" width="52" height="24" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+<text x="253.0" y="380" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#1e293b">00</text>
+<text x="12" y="411" font-family="Arial" font-size="12" fill="#1f2937">io_rd</text>
+<line x1="172" y1="423" x2="293" y2="423" stroke="#edf0f4"/>
+<path d="M172 416 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="411" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 416 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="411" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="443" font-family="Arial" font-size="12" fill="#1f2937">io_wr</text>
+<line x1="172" y1="455" x2="293" y2="455" stroke="#edf0f4"/>
+<path d="M172 448 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="443" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 448 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="443" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="475" font-family="Arial" font-size="12" fill="#1f2937">io_ready</text>
+<line x1="172" y1="487" x2="293" y2="487" stroke="#edf0f4"/>
+<path d="M172 480 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="475" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 480 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="475" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="507" font-family="Arial" font-size="12" fill="#1f2937">retire</text>
+<line x1="172" y1="519" x2="293" y2="519" stroke="#edf0f4"/>
+<path d="M172 497 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="507" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">1</text>
+<path d="M226 512 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="507" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<text x="12" y="539" font-family="Arial" font-size="12" fill="#1f2937">halted</text>
+<line x1="172" y1="551" x2="293" y2="551" stroke="#edf0f4"/>
+<path d="M172 544 H226" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="199.0" y="539" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">0</text>
+<path d="M226 529 H280" fill="none" stroke="#0f766e" stroke-width="3"/>
+<text x="253.0" y="539" text-anchor="middle" font-family="Arial" font-size="9" fill="#475569">1</text>
+<text x="172" y="586" font-family="Arial" font-size="11" fill="#475569">Clock cycle after reset release</text>
+</svg>

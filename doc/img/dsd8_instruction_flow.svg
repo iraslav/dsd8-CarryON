@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="560" viewBox="0 0 1180 560">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24" y="34" font-family="Arial" font-size="22" font-weight="bold" fill="#102a43">Instruction execution and retirement</text>
+<text x="24" y="58" font-family="Arial" font-size="13" fill="#486581">A single cycle core advances ordinary instructions once per active edge. I/O completion waits for io_ready.</text>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#334e68"/></marker></defs>
+<rect x="35" y="135" width="150" height="70" rx="9" fill="#e8f1fb" stroke="#49739b" stroke-width="2"/>
+<text x="110.0" y="175.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Reset release</text>
+<rect x="245" y="135" width="150" height="70" rx="9" fill="#e8f1fb" stroke="#49739b" stroke-width="2"/>
+<text x="320.0" y="175.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Fetch instruction</text>
+<rect x="460" y="135" width="150" height="70" rx="9" fill="#e8f1fb" stroke="#49739b" stroke-width="2"/>
+<text x="535.0" y="175.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Decode fields</text>
+<rect x="675" y="135" width="150" height="70" rx="9" fill="#d7f4e3" stroke="#49739b" stroke-width="2"/>
+<text x="750.0" y="175.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Execute and select</text>
+<rect x="900" y="135" width="150" height="70" rx="9" fill="#fff0d6" stroke="#49739b" stroke-width="2"/>
+<text x="975.0" y="175.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Commit state</text>
+<rect x="900" y="310" width="150" height="70" rx="9" fill="#dff3ea" stroke="#49739b" stroke-width="2"/>
+<text x="975.0" y="350.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Retire one trace line</text>
+<rect x="460" y="310" width="150" height="70" rx="9" fill="#ffe3e3" stroke="#49739b" stroke-width="2"/>
+<text x="535.0" y="350.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Wait for io_ready</text>
+<rect x="245" y="430" width="150" height="70" rx="9" fill="#ffe3e3" stroke="#49739b" stroke-width="2"/>
+<text x="320.0" y="470.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">Hold PC and state</text>
+<rect x="35" y="310" width="150" height="70" rx="9" fill="#f3e8ff" stroke="#49739b" stroke-width="2"/>
+<text x="110.0" y="350.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">HLT retires</text>
+<rect x="35" y="430" width="150" height="70" rx="9" fill="#f3e8ff" stroke="#49739b" stroke-width="2"/>
+<text x="110.0" y="470.0" text-anchor="middle" font-family="Arial" font-size="15" fill="#102a43">halted stays high</text>
+<path d="M185 170 L245 170" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M395 170 L460 170" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M610 170 L675 170" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M825 170 L900 170" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M975 205 L975 310" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M900 345 L610 345" fill="none" stroke="#b23c3c" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="755.0" y="338.0" text-anchor="middle" font-family="Arial" font-size="11" fill="#b23c3c">I/O request not ready</text>
+<path d="M535 310 L535 205" fill="none" stroke="#22805a" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="535.0" y="250.5" text-anchor="middle" font-family="Arial" font-size="11" fill="#22805a">ready high</text>
+<path d="M460 345 L320 430" fill="none" stroke="#b23c3c" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="390.0" y="380.5" text-anchor="middle" font-family="Arial" font-size="11" fill="#b23c3c">hold while waiting</text>
+<path d="M320 430 L320 205" fill="none" stroke="#b23c3c" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="320.0" y="310.5" text-anchor="middle" font-family="Arial" font-size="11" fill="#b23c3c">retry instruction</text>
+<path d="M900 345 L185 345" fill="none" stroke="#6b46a1" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="542.5" y="338.0" text-anchor="middle" font-family="Arial" font-size="11" fill="#6b46a1">HLT completion</text>
+<path d="M110 380 L110 430" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="110.0" y="398.0" text-anchor="middle" font-family="Arial" font-size="11" fill="#334e68">next edge</text>
+<text x="650" y="300" font-family="Arial" font-size="12" fill="#486581">I/O only</text>
+<text x="24" y="535" font-family="Arial" font-size="12" fill="#486581">The HLT trace is emitted on the retire edge. halted asserts on the following edge.</text>
+</svg>
