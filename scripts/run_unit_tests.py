@@ -29,6 +29,17 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
+def tool_path(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    if sys.platform == "win32":
+        candidate = pathlib.Path(r"C:\iverilog\bin") / f"{name}.exe"
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
 def main():
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     tb_files = sorted(p for p in TB_DIR.glob("tb_*.v") if p.name != "tb_dsd8.v")
@@ -37,8 +48,9 @@ def main():
         print(f"no unit testbenches found under {TB_DIR} (expected tb_<module>.v files)")
         sys.exit(0)  # nothing to run yet is not a failure at M1
 
-    for tool in ("iverilog", "vvp"):
-        if shutil.which(tool) is None:
+    tools = {tool: tool_path(tool) for tool in ("iverilog", "vvp")}
+    for tool, path in tools.items():
+        if path is None:
             print(f"error: '{tool}' is not installed or not on PATH.", file=sys.stderr)
             print("Install Icarus Verilog first, e.g.: sudo apt-get install iverilog", file=sys.stderr)
             sys.exit(3)
@@ -49,13 +61,27 @@ def main():
     results = []
     for tb_path in tb_files:
         sim_bin = BUILD_DIR / (tb_path.stem + ".vvp")
-        compile_cmd = ["iverilog", "-g2005", "-o", str(sim_bin)] + rtl_sources + [str(tb_path)]
+        compile_cmd = [tools["iverilog"], "-g2005", "-o", str(sim_bin)] + rtl_sources + [str(tb_path)]
+        if tb_path.stem in ("tb_cpu", "tb_dsd8_top"):
+            asm_path = REPO_ROOT / "tests" / "conformance" / "local06_top_demo.asm"
+            image_name = "cpu_smoke.hex" if tb_path.stem == "tb_cpu" else "top_smoke.hex"
+            image_path = BUILD_DIR / image_name
+            assemble = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "tools" / "dsd8asm.py"),
+                 str(asm_path), "-o", str(image_path)],
+                capture_output=True, text=True,
+            )
+            if assemble.returncode != 0:
+                results.append((tb_path.name, "ERROR", "could not assemble top-demo image:\n" +
+                                assemble.stdout + assemble.stderr))
+                continue
+            compile_cmd.insert(4, f'-P{tb_path.stem}.IMAGE="{image_path.as_posix()}"')
         r = run(compile_cmd)
         if r.returncode != 0:
             results.append((tb_path.name, "ERROR", f"compile failed:\n{r.stdout}{r.stderr}"))
             continue
 
-        r = run(["vvp", str(sim_bin)])
+        r = run([tools["vvp"], str(sim_bin)])
         output = r.stdout + r.stderr
         if "TESTBENCH: PASS" in output:
             results.append((tb_path.name, "PASS", None))
