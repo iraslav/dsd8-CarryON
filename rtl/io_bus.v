@@ -1,26 +1,20 @@
 // io_bus.v -- port address decode and the io_ready handshake
 // Owner: member C -- this is YOUR module; you are individually examined
-// on it at the oral defence.
-// Spec: Section 7. The CPU-facing side of this module (the six signals
-// wired to dsd8_cpu) is frozen by Section 7.1's signal table. The
-// board/peripheral-facing side below is NOT dictated verbatim by the
-// spec excerpts this template was built from -- treat those ports as a
-// starting design, confirm them against your own course's Section 5.11
-// if one exists, and adjust freely; unlike dsd8_cpu, no external
-// testbench binds to io_bus's peripheral-facing ports by name.
-//
-// What is required (Section 7.1, R19-R21): decode io_port into the
-// right peripheral, forward io_rd/io_wr and stall the CPU (by holding
-// io_ready low) until the addressed peripheral is ready. Ports 0x00 to
-// 0x3F are reserved and behave exactly per Section 7.2's table; reads
-// of an unmapped port return 0x00, writes to one are discarded, and no
-// port may ever hold io_ready low indefinitely.
+// Decodes standard ports and provides io_ready for active requests.
+// R11, R19, R20 and R21 define the request handshake and port behavior.
+// 0x00 is switches, 0x01 buttons, 0x02 LEDs, and 0x10 and 0x11 control
+// the seven segment display.
+// Ports 0x20 through 0x4F go to the peripheral bus. This includes UART
+// at 0x20 through 0x22, timer at 0x30 and 0x31, and slow echo at 0x40.
+// FPU add on ports are 0x50 through 0x57.
+// Ready is low without a request. The reference peripheral returns zero
+// for unmapped reads, discards unmapped writes, and completes slow echo
+// within seven cycles, so no standard port waits forever.
 
 module io_bus (
     input  wire        clk,
     input  wire        rst_n,
 
-    // ---- CPU-facing side: matches dsd8_cpu's io_* ports exactly ----
     input  wire [7:0]  io_port,
     input  wire [7:0]  io_wdata,
     output wire [7:0]  io_rdata,
@@ -28,52 +22,79 @@ module io_bus (
     input  wire        io_wr,
     output wire        io_ready,
 
-    // ---- board-facing side (Section 7.2 standard port map) ----
-    input  wire [7:0]  switches,     // port 0x00
-    input  wire [4:0]  buttons,      // port 0x01
-    output reg  [7:0]  leds,         // port 0x02
-    output reg  [7:0]  seg_value,    // port 0x10
-    output reg  [7:0]  seg_enable,   // port 0x11
+    input  wire [7:0]  switches,
+    input  wire [4:0]  buttons,
+    output reg  [7:0]  leds,
+    output reg  [7:0]  seg_value,
+    output reg  [7:0]  seg_enable,
 
-    // ---- forwarded to sim/peripherals.v for UART / timer / SLOW_ECHO ----
     output wire [7:0]  periph_port,
     output wire [7:0]  periph_wdata,
     input  wire [7:0]  periph_rdata,
     output wire        periph_rd,
     output wire        periph_wr,
     input  wire        periph_ready
+    ,input wire [7:0]  fpu_rdata
+    ,output wire        fpu_rd
+    ,output wire        fpu_wr
 );
 
-    // Safe placeholder: no peripheral ever finishes (io_ready stays low
-    // forever), so this compiles and lints clean but will hang the CPU
-    // the first time it is used. Implement the decode + handshake per
-    // Section 7.1 before wiring this into dsd8_top or tb_dsd8.v.
+    reg [7:0] io_rdata_r;
+    reg       periph_rd_r;
+    reg       periph_wr_r;
 
-    assign io_rdata     = 8'h00;
-    assign io_ready      = 1'b0;
-    assign periph_port  = io_port;
+    always @(*) begin
+        io_rdata_r = 8'h00;
+        periph_rd_r = 1'b0;
+        periph_wr_r = 1'b0;
+
+        case (io_port)
+            8'h00: begin
+                if (io_rd) io_rdata_r = switches;
+            end
+            8'h01: begin
+                if (io_rd) io_rdata_r = {3'b000, buttons};
+            end
+            8'h02: begin
+            end
+            8'h10: begin
+            end
+            8'h11: begin
+            end
+            8'h50, 8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56, 8'h57: begin
+                if (io_rd) io_rdata_r = fpu_rdata;
+            end
+            default: begin
+                if ((io_port >= 8'h20) && (io_port < 8'h50) && (io_rd || io_wr)) begin
+                    periph_rd_r = io_rd;
+                    periph_wr_r = io_wr;
+                    if (io_rd) io_rdata_r = periph_rdata;
+                end
+            end
+        endcase
+    end
+
+    assign periph_port = io_port;
     assign periph_wdata = io_wdata;
-    assign periph_rd    = 1'b0;
-    assign periph_wr    = 1'b0;
+    assign periph_rd = periph_rd_r;
+    assign periph_wr = periph_wr_r;
+    assign fpu_rd = io_rd && (io_port >= 8'h50) && (io_port <= 8'h57);
+    assign fpu_wr = io_wr && (io_port >= 8'h50) && (io_port <= 8'h57);
+    assign io_rdata = io_rdata_r;
+    assign io_ready = (io_rd || io_wr)
+        ? (((io_port >= 8'h20) && (io_port < 8'h50)) ? periph_ready : 1'b1)
+        : 1'b0;
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            leds       <= 8'h00;
-            seg_value  <= 8'h00;
+            leds <= 8'h00;
+            seg_value <= 8'h00;
             seg_enable <= 8'h00;
         end else begin
-            // TODO: decode io_port/io_wr and update leds/seg_value/seg_enable
-            leds       <= leds;
-            seg_value  <= seg_value;
-            seg_enable <= seg_enable;
+            if (io_wr && io_port == 8'h02) leds <= io_wdata;
+            if (io_wr && io_port == 8'h10) seg_value <= io_wdata;
+            if (io_wr && io_port == 8'h11) seg_enable <= io_wdata;
         end
     end
-
-    // verilator lint_off UNUSEDSIGNAL
-    wire [7:0] unused_switches   = switches;
-    wire [4:0] unused_buttons    = buttons;
-    wire [7:0] unused_periph_rd  = periph_rdata;
-    wire       unused_periph_rdy = periph_ready;
-    // verilator lint_on UNUSEDSIGNAL
 
 endmodule
