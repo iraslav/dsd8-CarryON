@@ -2,10 +2,6 @@
 // testbench, for the pattern Section 8.5 (R24) requires of every
 // module, not just the ALU.
 //
-// This testbench will FAIL against the placeholder alu.v in this
-// template -- that is expected and correct: it means the harness is
-// doing its job. It stops failing once you implement alu.v for real.
-//
 // What makes a testbench "self-checking": it computes the expected
 // result *independently* of the DUT (the `expected_*` functions below
 // are a second, independent statement of Section 2.3's truth table --
@@ -34,6 +30,12 @@ module tb_alu_example;
 
     integer errors;
     integer i;
+    integer random_i;
+    reg [7:0] random_a;
+    reg [7:0] random_b;
+    reg [3:0] random_op;
+    reg [4:0] seen_as_a;
+    reg [4:0] seen_as_b;
 
     alu dut (
         .a(a), .b(b), .op(op),
@@ -84,9 +86,11 @@ module tb_alu_example;
         input [7:0] fa, fb;
         input [3:0] fop;
         reg result7, a7;
+        reg [7:0] expected;
         begin
             a7 = fa[7];
-            result7 = expected_result(fa, fb, fop)[7];
+            expected = expected_result(fa, fb, fop);
+            result7 = expected[7];
             case (fop)
                 4'h4:    expected_overflow = (fa[7] == fb[7]) && (result7 != a7);
                 4'h5, 4'hB: expected_overflow = (fa[7] != fb[7]) && (result7 != a7);
@@ -119,6 +123,8 @@ module tb_alu_example;
 
     initial begin
         errors = 0;
+        seen_as_a = 5'b0;
+        seen_as_b = 5'b0;
 
         // one directed vector per opcode
         check(8'h05, 8'h03, 4'h4, "ADD");
@@ -141,6 +147,42 @@ module tb_alu_example;
             check(a, 8'h01, 4'h5, "SUB corner (a)");
             check(8'h01, a, 4'h5, "SUB corner (b)");
         end
+
+        // R24/R25: 10,000 constrained-random vectors across all ALU operations.
+        for (random_i = 0; random_i < 10000; random_i = random_i + 1) begin
+            random_a = $random;
+            random_b = $random;
+            random_op = 4'h4 + (random_i % 8);
+            check(random_a, random_b, random_op, "random");
+            case (random_a)
+                8'h00: seen_as_a[0] = 1'b1;
+                8'h01: seen_as_a[1] = 1'b1;
+                8'h7F: seen_as_a[2] = 1'b1;
+                8'h80: seen_as_a[3] = 1'b1;
+                8'hFF: seen_as_a[4] = 1'b1;
+            endcase
+            case (random_b)
+                8'h00: seen_as_b[0] = 1'b1;
+                8'h01: seen_as_b[1] = 1'b1;
+                8'h7F: seen_as_b[2] = 1'b1;
+                8'h80: seen_as_b[3] = 1'b1;
+                8'hFF: seen_as_b[4] = 1'b1;
+            endcase
+        end
+
+        // Explicitly cover all required corner values as both operands.
+        for (i = 0; i < 5; i = i + 1) begin
+            case (i)
+                0: a = 8'h00; 1: a = 8'h01; 2: a = 8'h7F;
+                3: a = 8'h80; 4: a = 8'hFF;
+            endcase
+            check(a, 8'h03, 4'h4, "coverage a");
+            check(8'h03, a, 4'h4, "coverage b");
+        end
+
+        $display("ALU_RANDOM_VECTORS: 10000");
+        $display("ALU_CORNER_AS_A: %b", seen_as_a);
+        $display("ALU_CORNER_AS_B: %b", seen_as_b);
 
         if (errors == 0) begin
             $display("TESTBENCH: PASS");
