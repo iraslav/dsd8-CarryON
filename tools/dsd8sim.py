@@ -23,10 +23,14 @@ Simplifications (documented, not hidden):
     trace -- it only means this simulator does not reproduce the
     io_ready stall itself (your RTL testbench must still exercise that
     with SLOW_ECHO; see sim/peripherals.v).
+  - The memory-mapped FPU model is functional and uses a short countdown
+    for status polling. It exists to support the repository-owned FPU
+    regression and is not a replacement for the RTL implementation.
   - Unfilled instruction memory reads as 0x0000 (NOP), never X.
 """
 import argparse
 import json
+import struct
 import sys
 
 IMEM_WORDS = 512
@@ -54,6 +58,16 @@ class Cpu:
         self.timer_count = 0
         self.timer_enable = 0
         self.slow_echo_last = 0
+        self.fpu_a = 0
+        self.fpu_b = 0
+        self.fpu_result = 0
+        self.fpu_control = 0
+        self.fpu_busy = 0
+        self.fpu_done = 0
+        self.fpu_invalid = 0
+        self.fpu_overflow = 0
+        self.fpu_underflow = 0
+        self.fpu_inexact = 0
 
     # ---- I/O bus model (Section 7.2) ----
     def io_read(self, port):
@@ -70,6 +84,20 @@ class Cpu:
             return self.timer_count & 0xFF
         if port == 0x40:
             return self.slow_echo_last
+        if port == 0x50:
+            return self.fpu_a & 0xFF
+        if port == 0x51:
+            return (self.fpu_a >> 8) & 0xFF
+        if port == 0x52:
+            return self.fpu_b & 0xFF
+        if port == 0x53:
+            return (self.fpu_b >> 8) & 0xFF
+        if port == 0x55:
+            return (int(self.fpu_busy > 0) & 1) | ((self.fpu_done & 1) << 1)
+        if port == 0x56:
+            return self.fpu_result & 0xFF
+        if port == 0x57:
+            return (self.fpu_result >> 8) & 0xFF
         return 0x00  # unmapped port reads return 0x00
 
     def io_write(self, port, val):
@@ -88,6 +116,27 @@ class Cpu:
                 self.timer_count = 0
         elif port == 0x40:
             self.slow_echo_last = val
+        elif port == 0x50:
+            self.fpu_a = (self.fpu_a & 0xFF00) | val
+        elif port == 0x51:
+            self.fpu_a = (self.fpu_a & 0x00FF) | (val << 8)
+        elif port == 0x52:
+            self.fpu_b = (self.fpu_b & 0xFF00) | val
+        elif port == 0x53:
+            self.fpu_b = (self.fpu_b & 0x00FF) | (val << 8)
+        elif port == 0x54 and (val & 1) and not self.fpu_busy:
+            self.fpu_control = val
+            self.fpu_busy = 3
+            self.fpu_done = 0
+            try:
+                a = struct.unpack("e", struct.pack("H", self.fpu_a))[0]
+                b = struct.unpack("e", struct.pack("H", self.fpu_b))[0]
+                op = (val >> 1) & 0x3
+                value = a + b if op == 0 else a - b if op == 1 else a * b
+                self.fpu_result = struct.unpack("H", struct.pack("e", value))[0]
+            except (OverflowError, ValueError):
+                self.fpu_result = 0x7E00
+                self.fpu_invalid = 1
         # writes to any other port (including reserved 0x00-0x1F gaps) are discarded
 
     # ---- one instruction ----
@@ -225,6 +274,11 @@ class Cpu:
 
         else:
             raise ValueError(f"illegal opcode 0x{opcode:X} at pc=0x{pc_this:03X} (spec defines all 16)")
+
+        if self.fpu_busy:
+            self.fpu_busy -= 1
+            if self.fpu_busy == 0:
+                self.fpu_done = 1
 
         flags_after = (self.z << 3) | (self.n << 2) | (self.c << 1) | self.v
 
