@@ -13,6 +13,7 @@
 // (see scripts/run_conformance.py), rather than hardcoded here:
 //   -Ptb_dsd8.imem.IMAGE=\"path/to/test.hex\"
 //   -Ptb_dsd8.TRACE_FILE=\"path/to/dut.trace\"
+//   -Ptb_dsd8.VCD_FILE=\"path/to/waveform.vcd\"
 //
 // NOTE on io_bus: Section 7.1 freezes dsd8_cpu's six io_* signals, but
 // this template was built without the exact frozen port list for
@@ -26,6 +27,7 @@ module tb_dsd8;
 
     parameter TRACE_FILE  = "dut.trace";
     parameter MAX_CYCLES  = 200000;
+    parameter VCD_FILE    = "";
 
     reg clk;
     reg rst_n;
@@ -46,6 +48,8 @@ module tb_dsd8;
     // ---- io_bus <-> reference peripherals (sim/peripherals.v) ----
     wire [7:0] periph_port, periph_wdata, periph_rdata;
     wire       periph_rd, periph_wr, periph_ready;
+    wire [7:0] fpu_rdata;
+    wire       fpu_rd, fpu_wr;
 
     // ---- status / trace ----
     wire        halted;
@@ -63,6 +67,13 @@ module tb_dsd8;
     integer f;
     integer seq;
     integer cycle_count;
+
+    initial begin
+        if (VCD_FILE != "") begin
+            $dumpfile(VCD_FILE);
+            $dumpvars(0, tb_dsd8);
+        end
+    end
 
     // ---- clock: 10ns period ----
     initial clk = 1'b0;
@@ -129,6 +140,20 @@ module tb_dsd8;
         .periph_rd     (periph_rd),
         .periph_wr     (periph_wr),
         .periph_ready  (periph_ready)
+        ,.fpu_rdata    (fpu_rdata)
+        ,.fpu_rd       (fpu_rd)
+        ,.fpu_wr       (fpu_wr)
+    );
+
+    fpu_top fpu (
+        .clk(clk),
+        .rst_n(rst_n),
+        .port(io_port),
+        .wdata(io_wdata),
+        .rdata(fpu_rdata),
+        .rd(fpu_rd),
+        .wr(fpu_wr),
+        .ready()
     );
 
     // instructor-supplied reference peripherals (sim/peripherals.v) --
