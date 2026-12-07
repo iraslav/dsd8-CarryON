@@ -661,7 +661,7 @@ vvp build/alu_random.vvp
 Video link: To be added.
 
 
-## 29. References
+## 19. References
 
 | Reference | Basis |
 |---|---|
