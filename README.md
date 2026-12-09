@@ -1,316 +1,582 @@
-# DSD 8 Processor Technical Report
+# DSD 8 Processor
+
+**Digital System Design Project Report**
+
+## Project team
+
+| Project information | Details |
+|---|---|
+| Team member A | Manav Dev · Student ID: 133-23-0040 |
+| Team member B | Waqar Hussain · Student ID: 133-23-0011 |
+| Team member C | Junaid Ahmad · Student ID: 133-23-0015 |
+| Instructor | Name: Dr. Muhammad Asim Ali Samejo |
+| Add on | IEEE 754 binary16 floating point unit (FPU) |
+
+| Manav Dev | Waqar Hussain | Junaid Ahmad |
+|---|---|---|
+| <img src="doc/img/manav.jpeg" alt="Manav Dev" width="180"> | <img src="doc/img/Waqar.jpg" alt="Waqar Hussain" width="180"> | <img src="doc/img/Junaid.jpeg" alt="Junaid Ahmad" width="180"> |
+
+Figure 1 identifies the project team members.
+
+**Figure 1. Team members.**
+
+<div style="page-break-after: always;"></div>
+
+## Executive summary
+
+DSD 8 is an 8 bit Harvard processor implemented in Verilog. It fetches 16 bit instructions from instruction memory, reads and writes byte data, and communicates with peripherals through a 256 port I/O interface. This report explains the baseline processor, its measured instruction behavior, and the team FPU add on, which is accessed through memory mapped I/O rather than added to the processor instruction set.
+
+The report uses a concrete processor example to connect the architecture to observable behavior: `LDI R0,0x7F`, `LDI R1,0x01`, then `ADD R2,R0,R1`. The architectural diagrams explain which modules participate, while the ADD timing figure shows the resulting value and flags from simulation. The FPU section follows the same approach: it describes the binary16 model, RTL datapaths and control, software port protocol, and verification evidence.
+
+Video Presentation link: [Watch the DSD 8 demonstration on YouTube](https://youtu.be/_AQqpb4cYHA?si=q1IBdfSD4UKX0u_2).
+
+Project webpage: [View the DSD8 project report](https://junaid-20.github.io/DSD8-Report/).
+
+### Summary of results
+
+Table 1 summarizes the verified project results and points to the detailed evidence.
+
+**Table 1. Summary of results.**
+
+| Area | Result | Evidence |
+|---|---|---|
+| Unit benches | 14 of 14 passed | Section 12 |
+| Conformance programs | 48 of 48 passed | Section 13 |
+| Main timing trace | 21 retired instructions match the golden trace | [`doc/TIMING.md`](doc/TIMING.md) |
+| FPU operations | Binary16 add, subtract, and multiply; three cycles each | Section 7 and [`doc/FPU_NOTES.md`](doc/FPU_NOTES.md) |
+| Synthesis | Existing Yosys findings, not rerun for this report | [`doc/SYNTHESIS.md`](doc/SYNTHESIS.md) |
+
+## Contents
+
+- [Executive summary](#executive-summary)
+1. [Introduction](#1-introduction)
+2. [Team and task delegation](#2-team-and-task-delegation)
+3. [Project implementation Gantt chart](#3-project-implementation-gantt-chart)
+4. [Tools](#4-tools)
+5. [System design requirements](#5-system-design-requirements)
+6. [Architecture and instruction timing](#6-architecture-and-instruction-timing)
+7. [Additional part: binary16 FPU](#7-additional-part-binary16-fpu)
+8. [RTL synthesis](#8-rtl-synthesis)
+9. [Process of development](#9-process-of-development)
+10. [Reported bugs and resolutions](#10-reported-bugs-and-resolutions)
+11. [Test bench design strategy](#11-test-bench-design-strategy)
+12. [Performance on our design test benches](#12-performance-on-our-design-test-benches)
+13. [Performance on other designed test benches](#13-performance-on-other-designed-test-benches)
+14. [Performance analysis and possible improvements](#14-performance-analysis-and-possible-improvements)
+15. [Key takeaways and challenges](#15-key-takeaways-and-challenges)
+16. [How to run](#16-how-to-run)
+17. [References](#17-references)
+
 
 ## 1. Introduction
 
-DSD 8 is an 8 bit Harvard processor implemented in Verilog. The project goal is to implement the frozen processor architecture, integrate its modules, and verify observable instruction behavior against the golden simulator.
+The goal is to implement the DSD 8 processor described by the course specification and to integrate independently developed modules without changing the frozen architecture.
 
-The frozen architecture has sixteen opcodes, eight 8 bit general purpose registers, a 9 bit program counter, 512 by 16 instruction memory, 256 by 8 data memory, 256 I/O ports, and the Z, N, C, and V flags. The specification freezes the module interfaces and architectural behavior so independently developed modules can integrate and every implementation can be checked against the same trace contract.
+The central example in this report is the ADD sequence `LDI R0,0x7F`, `LDI R1,0x01`, and `ADD R2,R0,R1`. It connects instruction fields and module responsibilities to an observable result, R2=`0x80` with ZNCV=`0101`. Figure 4 presents the system modules; Figure 6 illustrates instruction paths; Figure 8 shows the measured ADD sequence. Figure 6 is an explanatory module flow, not a second timing capture of the same program.
 
-Verification assembles each program, runs it in `tools/dsd8sim.py`, runs the RTL through Icarus Verilog and `tb/tb_dsd8.v`, then compares the retirement trace against the golden trace. A match checks the recorded architectural effects in program order. It does not prove behavior for inputs or states that were not tested.
+Table 2 summarizes the processor dimensions used throughout this report.
+
+**Table 2. Architectural summary.**
+
+| Architectural item | Specification |
+|---|---|
+| Instruction set | 16 opcodes |
+| General purpose registers | 8 registers, each 8 bits |
+| Instruction memory | 512 words, each 16 bits |
+| Data memory | 256 bytes |
+| I/O address space | 256 ports |
+| Flags | Z, N, C, V |
+
+The specification freezes instruction behavior, module interfaces, reset behavior, I/O rules, and the retirement trace format. That common contract lets independently developed modules work together and lets the supplied harness compare observable behavior consistently.
+
+Verification has three layers. Unit benches check individual modules, a constrained random test checks the ALU, and the conformance runner executes programs in both the Python reference simulator and the RTL. The runner compares retirement traces in order. A matching trace is strong evidence for the tested programs, but does not prove behavior for inputs that were not tested.
 
 ## 2. Team and task delegation
 
-Ownership below follows the module assignments in the repository README and the course specification. The specification calls for team members to be identified, but personal details were not available in the repository.
+The cover page identifies the team and course context. Table 3 records module ownership.
 
-| Member | Member Name | Owned RTL modules |
-|---|---|---|
-| A | Manav Dev | `prog_counter`, `instr_decoder`, `instr_memory` |
-| B | Waqar Hussain | `register_file`, `alu`, `flags_reg` |
-| C | Junaid Ahmad | `data_memory`, `control_unit`, `io_bus` |
+**Table 3. Team members and RTL ownership.**
+
+| Member | Name | Student ID | RTL ownership |
+|---|---|---|---|
+| A | Manav Dev | 133-23-0040 | `prog_counter`, `instr_memory`, `instr_decoder` |
+| B | Waqar Hussain | 133-23-0011 | `register_file`, `alu`, `flags_reg` |
+| C | Junaid Ahmad | 133-23-0015 | `data_memory`, `control_unit`, `io_bus` |
+| Shared | Team | — | `dsd8_cpu`, `dsd8_top`, system integration |
+| Add on | Team | — | `fpu_top`, `fpu_add`, `fpu_mul` |
+
+The ownership agreement assigns each member their module level bench. The report completion responsibilities are divided by the same areas:
+
+Table 4 lists the report and verification responsibilities that have been agreed for this report.
+
+**Table 4. Report and verification responsibility.**
+
+| Member | Report and verification responsibility |
+|---|---|
+| A | Check the fetch, instruction memory, decoder, and program counter descriptions and screenshots. Supply any additional sources actually used for these topics and a personal reflection on this work. |
+| B | Check the register file, ALU, flags, random test coverage, and associated waveforms. Confirm any individual contribution claims and provide a personal reflection. |
+| C | Check control, data memory, I/O behavior, integration, and the reported test results. Confirm partner review status, tool usage, and a personal reflection. |
+| Shared | Review the FPU add on, final report consistency, and references together. Attribute FPU implementation and testing contributions only after the team confirms them. |
+
+This division assigns report follow up; it does not claim unrecorded individual contributions. The repository records shared CPU integration and module ownership, but does not attribute every test, FPU change, or document to an individual.
 
 ## 3. Project implementation Gantt chart
 
-The chart shows the planned milestones in course weeks 11 through 16. The course specification supplies the milestone deliverables. Calendar dates and actual completion status remain for the team to fill in.
+This is the planned course sequence from the repository deliverables plan. It shows course weeks rather than calendar dates. Actual completion dates and individual progress are not recorded here.
 
 ```mermaid
 gantt
-title Planned milestones by course week
+title Planned course milestones
 dateFormat X
-axisFormat ""
-section Planned sequence
-M1 end of Week 11 :m1, 0, 1w
-M2 end of Week 12 :m2, after m1, 1w
-M3 end of Week 13 :m3, after m2, 1w
-M4 end of Week 14 :m4, after m3, 1w
-M5 end of Week 15 :m5, after m4, 1w
-M6 during Week 16 :m6, after m5, 1w
+axisFormat Week %W
+section Planned work
+M1 Architecture and ownership :m1, 0, 1w
+M2 Decoder and datapath :m2, after m1, 1w
+M3 Remaining modules and integration :m3, after m2, 1w
+M4 Initial conformance groups :m4, after m3, 1w
+M5 Full tests and verification report :m5, after m4, 1w
+M6 Top level demo and final report :m6, after m5, 1w
 ```
+
+Figure 2 shows the planned course sequence. It records planned weeks, not completion dates.
+
+**Figure 2. Planned course milestones.**
+
+Table 5 lists the planned course milestones.
+
+**Table 5. Planned course milestones.**
+
+| Milestone | Course week | Planned focus |
+|---|---:|---|
+| M1 | 11 | Architecture, ownership, repository setup |
+| M2 | 12 | Instruction decoder, register file, ALU |
+| M3 | 13 | Remaining modules, CPU integration, initial conformance |
+| M4 | 14 | Processor test groups and bug logging |
+| M5 | 15 | Full test suite and verification report |
+| M6 | 16 | Top level demonstration and final report |
 
 
 ## 4. Tools
 
-| Tool | Version or status observed in this session | Use or repository evidence |
+The versions below were checked in the validation environment for this report. The repository scripts compile and run the RTL with Icarus Verilog and VVP.
+
+Table 6 identifies the tools used for development and verification.
+
+**Table 6. Tools used for development and verification.**
+
+| Tool | Version or status | Use |
 |---|---|---|
-| Icarus Verilog | 12.0 devel | Compile the RTL and unit benches; `-Wall` top level compile completed without warnings |
-| VVP | 12.0 devel | Run the compiled Verilog simulations |
-| Python | 3.10.0 | Run the assembler, golden simulator and Python test runners |
-| `tools/dsd8asm.py` | Repository script using Python 3.10.0 | Assemble DSD 8 source programs into instruction images |
-| `tools/dsd8sim.py` | Repository script using Python 3.10.0 | Execute the behavioral reference and write golden traces |
-| `scripts/run_unit_tests.py` | Repository script using Python 3.10.0 | Compile and run the unit benches |
-| `scripts/run_conformance.py` | Repository script using Python 3.10.0 | Assemble, simulate and compare each program trace |
-| VS Code, EDA Playground | 1.148.0 | Workspace editor |
+| Icarus Verilog | 12.0 devel | Compile RTL and Verilog test benches |
+| VVP | 12.0 devel | Run compiled simulations |
+| GTKWave | 3.3.100 | Inspect VCD waveforms; module screenshots are in `doc/img/Waveforms/` |
+| Python | 3.10.0 | Run the assembler, reference simulator, and test runners |
+| VS Code | Used as the project editor; version not recorded | Edit and inspect project files |
+| ModelSim | Not recorded as used | No version is listed in the project materials |
+| EDA Playground | Not recorded as used | No version is listed in the project materials |
+
+The project also includes scripts for running module tests, conformance programs, and module waveforms. The exact commands are in [How to run](#16-how-to-run).
 
 ## 5. System design requirements
 
-The requirement summary follows the project specification. R1 through R25 identify the behavior or verification obligation and the implementation area that addresses it.
+The table summarizes the requirement areas in the specification and the RTL that implements them. It is a guide to the design, not a replacement for the specification.
 
-| ID | Requirement in brief | Implementing module or evidence |
+Table 7 maps the requirement areas to their principal implementation modules.
+
+**Table 7. Architectural requirements and implementation.**
+
+| Requirement | What it requires | Main implementation |
 |---|---|---|
-| R1 | Provide eight general purpose 8 bit registers | `register_file` |
-| R2 | R0 is an ordinary register, not a constant | `register_file` |
-| R3 | Only the eight named arithmetic, logic, shift and compare instructions change flags | `alu`, `flags_reg`, `dsd8_cpu` |
-| R4 | Provide 512 read only 16 bit instruction words loaded from an image | `instr_memory` |
-| R5 | Provide all 256 byte addresses in data memory | `data_memory` |
-| R6 | Reset PC, registers, flags, memory and halt state to the specified values | `prog_counter`, `register_file`, `flags_reg`, `dsd8_cpu`; data memory uses an initial block, discussed in Section 16 |
-| R7 | Use synchronous active low reset | Stateful RTL modules with reset inputs; the data memory exception is discussed in Section 16 |
-| R8 | HLT stops fetch and retirement and asserts halted | `dsd8_cpu`, `control_unit` |
+| R1 | Eight general purpose byte registers | `register_file` |
+| R2 | R0 is writable and is not a constant register | `register_file` |
+| R3 | Only the specified arithmetic, logic, shift, and compare operations update flags | `alu`, `flags_reg`, `dsd8_cpu` |
+| R4 | 512 read only 16 bit instruction words loaded from an image | `instr_memory` |
+| R5 | 256 byte addressed data memory | `data_memory` |
+| R6 | Reset architectural state to its specified values | PC, registers, flags, CPU; data memory limitation is described below |
+| R7 | Synchronous active low reset | Stateful modules with reset inputs |
+| R8 | HLT stops instruction execution and retires once | `dsd8_cpu` |
 | R9 | Architectural state remains unchanged after halt | `dsd8_cpu` |
-| R10 | The assembler writes reserved instruction fields as zero | `tools/dsd8asm.py` |
-| R11 | IN and OUT obey the ready handshake | `dsd8_cpu`, `io_bus` |
-| R12 | Preserve required module names, port names and widths | RTL module interfaces |
-| R13 | Retire instructions in order, exactly once | `dsd8_cpu` retirement registers |
-| R14 | Reset registers, read combinationally, and expose old data on a same cycle read and write | `register_file` |
-| R15 | Use a combinational ALU and the specified shared 9 bit adder for ADD, SUB and CMP | `alu` |
-| R16 | Clear all data memory bytes by reset | `data_memory`; current reset limitation is described in Section 16 |
-| R17 | Compute branch conditions from the flags and assert pc_load only for a taken branch | `control_unit` |
-| R18 | Route register read addresses correctly, including the rd field used by ST | `dsd8_cpu` |
-| R19 | Hold I/O request, port and write data stable until a ready rising edge; make no architectural update while waiting | `dsd8_cpu` |
-| R20 | A peripheral only asserts ready for an active request and accepts back to back requests | `io_bus`, `sim/peripherals.v` |
-| R21 | Implement the standard port map, return zero from unmapped reads, discard unmapped writes and avoid an endless wait | `io_bus`, `sim/peripherals.v` |
-| R22 | Emit one ordered trace line for each retired instruction, including HLT | `dsd8_cpu`, `tb/tb_dsd8.v` |
-| R23 | Zero trace data fields when their write enable is low | `dsd8_cpu` retirement registers |
-| R24 | Provide self checking module tests, constrained random ALU testing and a written verification account | `tb/`, `scripts/`, this report |
-| R25 | Report coverage for the five required corner operands in both ALU inputs | `tb/tb_alu_random.v` |
+| R10 | Reserved instruction fields are emitted as zero by the assembler | `tools/dsd8asm.py` |
+| R11 | IN and OUT use the ready handshake | `dsd8_cpu`, `io_bus` |
+| R12 | Preserve specified module names, port names, and widths | RTL module interfaces |
+| R13 | Retire each completed instruction once and in order | `dsd8_cpu` |
+| R14 | Two combinational register reads and one clocked write; same cycle read sees old data | `register_file` |
+| R15 | Combinational ALU with shared 9 bit adder for ADD, SUB, and CMP | `alu` |
+| R16 | Clear all data memory bytes on reset | Open limitation: the module has no reset port |
+| R17 | Branch decisions use flags and load the PC only for a taken branch | `control_unit`, `dsd8_cpu` |
+| R18 | Select the correct source register for each instruction, including ST | `dsd8_cpu` |
+| R19 | Hold I/O request and data stable until ready; do not update architectural state while waiting | `dsd8_cpu` |
+| R20 | A peripheral asserts ready only for an active request | `io_bus`, `sim/peripherals.v` |
+| R21 | Unmapped reads return zero, unmapped writes are discarded, and no unmapped request waits forever | `io_bus`, `sim/peripherals.v` |
+| R22 | Write one trace record for each retired instruction, including HLT | CPU retirement interface and `tb/tb_dsd8.v` |
+| R23 | Trace data fields are zero when the matching write enable is low | CPU retirement registers |
+| R24 | Provide self checking module tests, constrained random ALU tests, and a verification account | `tb/`, `scripts/`, this report |
+| R25 | Report coverage of required corner operands in both ALU inputs | `tb/tb_alu_random.v` |
 
-The instruction word uses five formats. The diagram shows field widths and bit positions. The carry convention is C = 1 when an addition carries out; for subtraction and compare it means no borrow, so an unsigned comparison has C = 1 when the left operand is at least the right operand.
+### Instruction formats
 
-![DSD 8 instruction formats](Images/dsd8_instruction_formats.svg)
+The instruction word uses R, I, M, J, and P formats.
+
+![DSD 8 instruction formats](doc/img/dsd8_instruction_formats.svg)
+
+Figure 3 summarizes the five instruction formats used by the decoder.
+
+**Figure 3. DSD 8 instruction formats.**
+
+The carry convention is important for subtraction. C is one when an addition carries out. For SUB and CMP, C is one when there is no borrow.
+
+Table 8 defines the meanings of the four processor flags.
+
+**Table 8. Processor flag meanings.**
 
 | Flag | Meaning |
 |---|---|
-| Z | The 8 bit result is zero |
-| N | Bit 7 of the result is one |
-| C | Addition carry out; for SUB and CMP, one means no borrow |
+| Z | Result is zero |
+| N | Result bit 7 is one |
+| C | Carry out; for subtraction and compare, no borrow |
 | V | Signed overflow |
 
-ADD, SUB, AND, OR, XOR, SHL, SHR and CMP update the flags. Other instructions leave them unchanged.
+ADD, SUB, AND, OR, XOR, SHL, SHR, and CMP update flags. Other instructions leave flags unchanged.
 
-| Port | Name | Access and function |
-|---|---|---|
-| 0x00 | SWITCHES | Read eight slide switches |
-| 0x01 | BUTTONS | Read five debounced buttons |
-| 0x02 | LEDS | Write and latch eight LED values |
-| 0x10 | SEG_VALUE | Write the value displayed in hexadecimal |
-| 0x11 | SEG_ENABLE | Write the digit enable mask |
-| 0x20 | UART_TX | Write a transmit byte |
-| 0x21 | UART_RX | Read a received byte |
-| 0x22 | UART_STATUS | Read transmit busy and receive valid bits |
-| 0x30 | TIMER_COUNT | Read the timer counter |
-| 0x31 | TIMER_CTRL | Write timer enable and clear bits |
-| 0x40 | SLOW_ECHO | Read or write the delayed test peripheral |
+### I/O interface
 
-The I/O handshake is request and acknowledge. The CPU holds `io_rd` or `io_wr`, `io_port`, and `io_wdata` until a rising edge observes `io_ready`. The CPU does not update architectural state while the peripheral is not ready.
+The bus selects local devices, forwards peripheral requests, and decodes the optional FPU ports. The I/O request remains active until the selected device is ready.
 
-## 6. System architecture
+Table 9 lists the mapped I/O ports, including the team FPU add on.
+
+**Table 9. Memory mapped I/O ports.**
+
+| Address | Name | Access | Use |
+|---|---|---|---|
+| `0x00` | SWITCHES | Read | Eight switch inputs |
+| `0x01` | BUTTONS | Read | Five button inputs |
+| `0x02` | LEDS | Write | Eight latched LED outputs |
+| `0x10` | SEG_VALUE | Write | Seven segment display value |
+| `0x11` | SEG_ENABLE | Write | Display digit enable mask |
+| `0x20` | UART_TX | Write | UART transmit data |
+| `0x21` | UART_RX | Read | UART received data |
+| `0x22` | UART_STATUS | Read | UART status |
+| `0x30` | TIMER_COUNT | Read | Timer count |
+| `0x31` | TIMER_CTRL | Write | Timer control |
+| `0x40` | SLOW_ECHO | Read or write | Delayed test peripheral |
+| `0x50` to `0x57` | FPU | Read or write | Team add on, described in Section 7 |
+
+R20 requires ready to be asserted only during an active read or write request. R21 requires unmapped reads to return zero, unmapped writes to be discarded, and no request to wait forever. The bus returns low ready when neither request is active. The FPU uses an immediate ready response; the peripheral range waits only on `periph_ready`.
+
+## 6. Architecture and instruction timing
+
+### System architecture
 
 ![DSD 8 system architecture](Images/dsd8_architecture.svg)
 
-The instance tree is:
+Figure 4 shows the processor modules and their top level connections to memory, I/O, peripherals, and the FPU. The figure is a system overview; Table 9 is the detailed reference for mapped port addresses.
+
+**Figure 4. DSD 8 system architecture.**
+
+![GTKWave top level testbench capture](doc/img/Waveforms/dsd8%20top.png)
+
+Figure 5 is the top level testbench capture. It shows clock, reset, halt, I/O request and ready, retirement, and FPU busy and done signals.
+
+**Figure 5. Top level I/O and FPU status testbench signals.**
+
+The instruction fetch path reads one word from instruction memory. The decoder splits the word into fields. The register file supplies operands to the ALU and the writeback path returns a result to the register file. Data memory handles LD and ST. The CPU connects these modules and records the result of each completed instruction in its retirement fields.
 
 ```text
 dsd8_top
-  cpu: dsd8_cpu
-    decoder: instr_decoder
-    control: control_unit
-    pc_unit: prog_counter
-    registers: register_file
-    integer_alu: alu
-    flags_unit: flags_reg
-    memory: data_memory
-  imem: instr_memory
-  bus: io_bus
-  fpu: fpu_top
-    add_unit: fpu_add
-    mul_unit: fpu_mul
+  dsd8_cpu
+    instr_decoder
+    control_unit
+    prog_counter
+    register_file
+    alu
+    flags_reg
+    data_memory
+  instr_memory
+  io_bus
+  fpu_top
+    fpu_add
+    fpu_mul
 ```
 
-In the conformance harness, `tb_dsd8` also instantiates `dsd8_ref_peripherals`. The top level fetches an instruction through the 9 bit PC and 512 word instruction memory. The decoder provides fields to the combinational control unit and the datapath.
+Table 10 summarizes the responsibility of each processor and add on module.
 
-The register file supplies two operands. The ALU produces the arithmetic or logic result and candidate flags. The writeback mux selects ALU data, data memory data, an immediate or I/O input data. State updates occur on clock edges, and the CPU captures one retirement record for each completed instruction.
+**Table 10. Module responsibilities.**
 
-The control unit is combinational in this implementation. The CPU has `io_pending_r` to hold I/O requests until ready, `halt_pending_r` to emit the HLT trace before `halted` rises, and `retire_r` for the retirement pulse. Its own `pc_en` is used by the CPU, while the control unit `pc_en` and `retire` outputs are intentionally left unconnected.
+| Module | Responsibility |
+|---|---|
+| `prog_counter` | Holds the 9 bit instruction address and increments, holds, or loads a branch address |
+| `instr_memory` | Reads the instruction word from a 512 word image |
+| `instr_decoder` | Exposes opcode, register, immediate, address, condition, and I/O direction fields |
+| `register_file` | Provides two combinational reads and one clocked write |
+| `alu` | Performs arithmetic, logic, compare, and shift operations |
+| `flags_reg` | Stores Z, N, C, and V |
+| `data_memory` | Provides byte reads and writes |
+| `control_unit` | Provides combinational control outputs |
+| `io_bus` | Selects local ports and forwards peripheral requests |
+| `dsd8_cpu` | Integrates the datapath and handles request, halt, and retirement timing |
+| `dsd8_top` | Connects the CPU, instruction memory, bus, and board inputs and outputs |
 
-| Module | RTL port list | Responsibility |
-|---|---|---|
-| `dsd8_top` | `clk`, `rst_n`, `switches[7:0]`, `buttons[4:0]` to `leds[7:0]`, `seg[6:0]`, `an[3:0]`, `halted`; parameter `IMAGE` | Connects the CPU, instruction memory, I/O bus and FPU. It exposes the board inputs and outputs. |
-| `dsd8_cpu` | `clk`, `rst_n`, `imem_addr[8:0]`, `imem_data[15:0]`, `io_port[7:0]`, `io_wdata[7:0]`, `io_rdata[7:0]`, `io_rd`, `io_wr`, `io_ready`, `halted`, `retire`, `retire_pc[8:0]`, `retire_ir[15:0]`, `retire_rf_we`, `retire_rf_addr[2:0]`, `retire_rf_data[7:0]`, `retire_mem_we`, `retire_mem_addr[7:0]`, `retire_mem_data[7:0]`, `retire_flags[3:0]` | Connects the instruction path, datapath and control. It owns I/O wait, halt and trace timing. |
-| `prog_counter` | `clk`, `rst_n`, `pc_en`, `pc_load`, `branch_addr[8:0]` to `pc[8:0]` | Holds the current instruction address. It increments or loads a branch target when enabled. |
-| `instr_memory` | `clk`, `addr[8:0]` to `data[15:0]`; parameter `IMAGE` | Loads a read only instruction image with `$readmemh`. It supplies the word at the current address. |
-| `instr_decoder` | `instr[15:0]` to `opcode[3:0]`, `rd[2:0]`, `rs1[2:0]`, `rs2[2:0]`, `imm8[7:0]`, `addr9[8:0]`, `cond[2:0]`, `port[7:0]`, `io_dir` | Splits the instruction word into fields. Its outputs are combinational. |
-| `register_file` | `clk`, `rst_n`, `ra1[2:0]`, `ra2[2:0]`, `we`, `wa[2:0]`, `wd[7:0]` to `rd1[7:0]`, `rd2[7:0]` | Holds the eight architectural registers. The two read ports are combinational and a same cycle read returns the old value. |
-| `alu` | `a[7:0]`, `b[7:0]`, `op[3:0]` to `result[7:0]`, `flag_z`, `flag_n`, `flag_c`, `flag_v` | Performs arithmetic, logic and shifts. ADD, SUB and CMP share the 9 bit adder. |
-| `flags_reg` | `clk`, `rst_n`, `flags_we`, `flags_in[3:0]` to `flags_out[3:0]` | Stores the architectural Z, N, C and V flags. It updates only when enabled. |
-| `data_memory` | `clk`, `addr[7:0]`, `we`, `wdata[7:0]` to `rdata[7:0]` | Provides 256 byte locations with combinational reads and clocked writes. It has no reset port. |
-| `control_unit` | `clk`, `rst_n`, `opcode[3:0]`, `cond[2:0]`, `flags[3:0]`, `io_ready` to `pc_en`, `pc_load`, `rf_we`, `mem_we`, `io_rd`, `io_wr`, `flags_we`, `wb_sel[1:0]`, `halted`, `retire` | Decodes the instruction and branch condition into control outputs. The implementation is combinational. |
-| `io_bus` | `clk`, `rst_n`, `io_port[7:0]`, `io_wdata[7:0]`, `io_rd`, `io_wr`, `switches[7:0]`, `buttons[4:0]`, `periph_rdata[7:0]`, `periph_ready`, `fpu_rdata[7:0]` to `io_rdata[7:0]`, `io_ready`, `leds[7:0]`, `seg_value[7:0]`, `seg_enable[7:0]`, `periph_port[7:0]`, `periph_wdata[7:0]`, `periph_rd`, `periph_wr`, `fpu_rd`, `fpu_wr` | Decodes local ports and forwards peripheral requests. It returns zero for unmapped reads and accepts unmapped writes. |
-| `fpu_top` | `clk`, `rst_n`, `port[7:0]`, `wdata[7:0]`, `rd`, `wr` to `rdata[7:0]`, `ready`, `operand_a[15:0]`, `operand_b[15:0]`, `result[15:0]`, `busy`, `done`, `invalid`, `overflow`, `underflow`, `inexact` | Implements the memory mapped FPU register interface. It selects and commits the add or multiply result. |
-| `fpu_add` | `a[15:0]`, `b[15:0]`, `sub` to `result[15:0]`, `invalid`, `overflow`, `underflow`, `inexact` | Calculates binary16 addition or subtraction combinationally. It reports result status flags. |
-| `fpu_mul` | `a[15:0]`, `b[15:0]` to `result[15:0]`, `invalid`, `overflow`, `underflow`, `inexact` | Calculates binary16 multiplication combinationally. It reports result status flags. |
-| `dsd8_ref_peripherals` | `clk`, `rst_n`, `periph_port[7:0]`, `periph_wdata[7:0]`, `periph_rd`, `periph_wr` to `periph_rdata[7:0]`, `periph_ready` | Models the UART, timer and SLOW_ECHO ports for simulation. It is instantiated by the test harness, not by `dsd8_top`. |
-
-`dsd8_top` ties the peripheral input data to zero and ready high and leaves the peripheral request outputs open. The conformance harness instead connects the simulation peripheral model. Therefore the harness is the evidence for UART, timer and SLOW_ECHO behavior, not a standalone simulation of `dsd8_top`.
-
-## 7. Instruction execution and timing diagrams
+Ordinary instruction execution is observed at retirement. For I/O, the CPU keeps the request, port, and write data stable while waiting. The CPU uses its pending state to avoid changing architectural state until the request is acknowledged. The control unit is combinational; the CPU owns the pending I/O, halt, and retirement registers.
 
 ### Instruction flow
 
 ![Instruction execution and retirement flow](Images/dsd8_instruction_flow.svg)
 
-### Waveforms from RTL simulation
+Figure 6 follows an ADD, an ST, and a conditional BEQ through fetch, decode, control, execution, and update. The ADD path writes a register and flags, the ST path writes data memory without updating flags, and the branch path loads the target PC only when its condition is true. It illustrates how different instructions use the shared processor modules and produce their retirement effects. The three instruction examples explain module paths; they are not claimed to be one program or a measured waveform.
 
-Each image below was generated from signal transitions in an Icarus VCD captured by the existing `tb_dsd8.v` harness. The directed assembly programs were created in a scratch directory and were not added to the repository. The waveform rows show fetch PC and instruction, control signals, register write data, flags, I/O request and ready, retirement and halted.
+**Figure 6. Instruction execution and retirement flow.**
+
+![GTKWave instruction memory testbench capture](doc/img/Waveforms/instruction%20memory.png)
+
+Figure 7 is the saved instruction memory testbench capture. The displayed capture contains the clock signal only, so it does not show instruction address or data values.
+
+**Figure 7. Instruction memory testbench capture with clock signal visible.**
+
+### Execution waveforms
+
+The timing diagrams below were generated from simulation VCD files and show the processor executing the report programs. The GTKWave screenshots are captures from separate module testbenches, so they show those modules' inputs, outputs, and selected internal signals. See [`doc/TIMING.md`](doc/TIMING.md) for instruction bytes, measured cycle counts, and trace comparison details.
 
 #### ADD with flag update
 
-![ADD flags VCD waveform](doc/img/wf_add_flags.svg)
+![Simulation timing diagram for ADD flags and carry](doc/img/timing_add.png)
 
-| Cycle | Observed event |
-|---|---|
-| 1 | LDI retires and writes R1 = 7F |
-| 2 | LDI retires and writes R2 = 01 |
-| 3 | ADD retires and writes R3 = 80; flags are 0101 |
-| 4 | HLT retires; halted asserts on the following cycle |
-| 5 | No instruction retires after halt |
+The program executes `LDI R0,0x7F`, `LDI R1,0x01`, and `ADD R2,R0,R1`, followed by `LDI R3,0xFF`, `LDI R4,0x01`, and `ADD R5,R3,R4`. These boundary values show signed overflow in the first addition and carry wrap in the second. The first result is R2=`0x80` with ZNCV=`0101`; the second is R5=`0x00` with ZNCV=`1010`. Figure 8 shows the two instruction sequences and resulting flags. Its cycle table is in [`doc/TIMING.md`](doc/TIMING.md).
 
-#### Store then load the same address
+**Figure 8. ADD flags and carry timing.**
 
-![Store and load VCD waveform](doc/img/wf_store_load.svg)
+![GTKWave ALU testbench capture](doc/img/Waveforms/alu.png)
 
-| Cycle | Observed event |
-|---|---|
-| 1 | LDI writes R1 = 20 |
-| 2 | LDI writes R2 = A5 |
-| 3 | ST writes A5 to data address 20 |
-| 4 | LD reads address 20 and writes R3 = A5 |
-| 5 | HLT retires |
-| 6 | Halted is asserted and no new instruction retires |
+Figure 9 shows the ALU example testbench flag outputs Z, N, C, and V.
 
-#### Taken BEQ
+**Figure 9. ALU flags testbench capture.**
 
-![Taken BEQ VCD waveform](doc/img/wf_beq_taken.svg)
+![GTKWave register file testbench capture](doc/img/Waveforms/register%20files.png)
 
-| Cycle | Observed event |
-|---|---|
-| 1 | LDI writes R1 = 00 |
-| 2 | LDI writes R2 = 00 |
-| 3 | CMP retires with flags 1010 |
-| 4 | BEQ retires and selects the target, skipping the fall through LDI |
-| 5 | HLT at the target retires |
-| 6 | Halted is asserted |
+Figure 10 shows the register file capture. The loaded view contains only `clk`, `rst_n`, and `we`.
 
-#### Not taken BEQ
+**Figure 10. Register file testbench capture with clock, reset, and write enable visible.**
 
-![Not taken BEQ VCD waveform](doc/img/wf_beq_not_taken.svg)
+![GTKWave flags register testbench capture](doc/img/Waveforms/flags%20reg.png)
 
-| Cycle | Observed event |
-|---|---|
-| 1 | LDI writes R1 = 00 |
-| 2 | LDI writes R2 = 01 |
-| 3 | CMP retires with flags 0100 |
-| 4 | BEQ retires without loading the target |
-| 5 | The fall through LDI writes R3 = 55 |
-| 6 | HLT retires |
-| 7 | Halted is asserted |
+Figure 11 shows the clock, reset, and flag write enable signals. The input and stored flag values are not displayed in this saved view.
 
-#### CMP followed by BCS
+**Figure 11. Flags register control signals.**
 
-![CMP and BCS VCD waveform](doc/img/wf_cmp_bcs.svg)
+Table 11 records the selected instructions and observed arithmetic results.
 
-| Cycle | Observed event |
-|---|---|
-| 1 | LDI writes R1 = 02 |
-| 2 | LDI writes R2 = 01 |
-| 3 | CMP retires with flags 0010, including C = 1 for no borrow |
-| 4 | BCS retires and selects the target |
-| 5 | HLT at the target retires |
-| 6 | Halted is asserted |
+**Table 11. Selected instruction events.**
 
-#### IN from SWITCHES
+| Cycle | Instruction | Observed change |
+|---|---|---|
+| 1 | `LDI R0,0x7F` | R0 becomes `0x7F` |
+| 2 | `LDI R1,0x01` | R1 becomes `0x01` |
+| 3 | `ADD R2,R0,R1` | R2 becomes `0x80`; ZNCV is `0101` |
+| 4 | `LDI R3,0xFF` | R3 becomes `0xFF` |
+| 5 | `LDI R4,0x01` | R4 becomes `0x01` |
+| 6 | `ADD R5,R3,R4` | R5 becomes `0x00`; ZNCV is `1010` |
 
-![SWITCHES input VCD waveform](doc/img/wf_switches.svg)
+#### Store then load
 
-| Cycle | Observed event |
-|---|---|
-| 1 | IN request to port 00 is active; ready is 1 and PC holds for the request edge |
-| 2 | IN retires and writes the harness switch value 00 to R1 |
-| 3 | HLT retires |
-| 4 | Halted is asserted |
+![Simulation timing diagram for storing then loading the same address](doc/img/timing_st_ld.png)
 
-#### OUT to LEDS
+The program executes `LDI R0,0x20` and `LDI R1,0xA5` to prepare an address and byte, then `ST [R0],R1` and `LD R2,[R0]`. Figure 12 shows the store writing `0xA5` to address `0x20`, followed by the load returning that value to R2. The store and load each complete in one cycle in this run.
 
-![LEDS output VCD waveform](doc/img/wf_leds.svg)
+**Figure 12. Store and load timing.**
 
-| Cycle | Observed event |
-|---|---|
-| 1 | LDI writes R1 = 5B |
-| 2 | OUT request to port 02 is active; ready is 1 |
-| 3 | OUT retires and the LED register receives 5B |
-| 4 | HLT retires |
-| 5 | Halted is asserted |
+![GTKWave data memory testbench capture](doc/img/Waveforms/Data%20memory.png)
 
-#### IN from SLOW_ECHO
+Figure 13 shows the data memory testbench capture used to check its interface.
 
-![SLOW_ECHO input VCD waveform](doc/img/wf_slow_echo.svg)
+**Figure 13. Data memory testbench capture.**
 
-| Cycle | Observed event |
-|---|---|
-| 1 | IN request to port 40 is active; ready is 0 and PC holds |
-| 2 | The request remains active; ready is still 0 |
-| 3 | The request remains active; ready becomes 1 |
-| 4 | IN retires and writes the returned value to R1 |
-| 5 | HLT retires |
-| 6 | Halted is asserted |
+#### Branch taken and not taken
 
-#### HLT
+![Simulation timing diagram for CMP, taken BCS, and not taken BEQ](doc/img/timing_cmp_branch.png)
 
-![HLT VCD waveform](doc/img/wf_hlt.svg)
+The executed sequence loads 5 and 3, runs `CMP R0,R1`, and takes `BCS CARRY_TAKEN` to skip the next instruction. It then loads 1 and 2, compares them, and executes `BEQ BAD_EQUAL` with Z clear, so the branch falls through. Figure 14 shows both branch outcomes and the changed program counter. Each executed instruction in this sequence takes one cycle in this run; the cycle table is in [`doc/TIMING.md`](doc/TIMING.md).
 
-| Cycle | Observed event |
-|---|---|
-| 1 | HLT retires and produces its trace line |
-| 2 | Halted asserts; no further instruction retires |
+**Figure 14. CMP and branch timing.**
 
-### Retirement trace format
+![GTKWave program counter testbench capture](doc/img/Waveforms/program%20counter.png)
 
-The trace has ten fields: sequence number, retired PC, instruction word, register write enable, register address, register data, memory write enable, memory address, memory data, and Z N C V flags after the instruction. Fields for disabled writes are zero. The following lines are from this session's RTL trace output:
+Figure 15 shows the program counter testbench controls for reset, increment, hold, and branch target loading.
 
-```text
-0003 002 4408 1 2 00 0 00 00 1010
-0003 002 3200 0 0 00 1 2a d6 0000
+**Figure 15. Program counter testbench capture.**
+
+![GTKWave control unit testbench capture](doc/img/Waveforms/control%20unit.png)
+
+Figure 16 shows the clock, reset, ready input, program counter controls, register and memory write enables, I/O controls, flag write enable, halt, and retirement signals.
+
+**Figure 16. Control unit output signals.**
+
+![GTKWave instruction decoder testbench capture](doc/img/Waveforms/instr%20decoder.png)
+
+Figure 17 is the decoder testbench capture. The loaded view contains only `io_dir`, so it does not display the other decoded fields.
+
+**Figure 17. Instruction decoder testbench capture with I/O direction visible.**
+
+#### IN and OUT
+
+![Simulation timing diagram for SWITCHES input and LEDS output](doc/img/timing_in_out.png)
+
+The program executes `IN R3,0x00` to read SWITCHES, then `OUT 0x02,R3` to write the value to LEDS. With the switches set to `0x5A`, R3 and the LED output become `0x5A` after the respective ready handshakes. Each I/O instruction takes two cycles in this run. Figure 18 shows the requests, completion, and value transfer; the cycle table is in [`doc/TIMING.md`](doc/TIMING.md).
+
+**Figure 18. SWITCHES input and LEDS output timing.**
+
+![GTKWave I/O bus testbench capture](doc/img/Waveforms/io%20bus.png)
+
+Figure 19 shows read and write requests, ready signals, and peripheral and FPU forwarding enables. Port and data values are not displayed in this saved view.
+
+**Figure 19. I/O bus request and routing signals.**
+
+#### Slow I/O and halt
+
+![Simulation timing diagram for the SLOW_ECHO request](doc/img/timing_stall.png)
+
+The X04 program executes `OUT 0x40,R2` and then `IN R3,0x40` on the SLOW_ECHO port. The selected peripheral delays differ for the two requests, and the CPU holds each request while `io_ready` is low. Figure 20 shows the wait and completion edges; the counts are specific to this run, not fixed instruction latencies. The cycle observations are in [`doc/TIMING.md`](doc/TIMING.md).
+
+**Figure 20. SLOW_ECHO timing.**
+
+![Simulation timing diagram for HLT](doc/img/timing_hlt.png)
+
+The capture shows the final `LD R2,[R0]`, `IN R3,0x00`, and `OUT 0x02,R3`, followed by `HLT` at PC `0x015`. Figure 21 shows the I/O requests complete, HLT retire once, and `halted` assert with no later instruction retirement. HLT takes one cycle in this run.
+
+**Figure 21. HLT timing.**
+
+Together, Figures 20 and 21 show two different completion conditions: a slow peripheral holds the CPU until ready, while HLT completes as an instruction and then prevents further retirement.
+
+#### Open the timing signals in GTKWave
+
+The matching GTKWave save files load the VCD signals used by each diagram in the same row order. From the repository root, run one command at a time:
+
+```powershell
+gtkwave .\doc\gtkwave_timing\timing.vcd .\doc\gtkwave_timing\timing_add.gtkw
+gtkwave .\doc\gtkwave_timing\timing.vcd .\doc\gtkwave_timing\timing_cmp_branch.gtkw
+gtkwave .\doc\gtkwave_timing\timing.vcd .\doc\gtkwave_timing\timing_st_ld.gtkw
+gtkwave .\doc\gtkwave_timing\timing.vcd .\doc\gtkwave_timing\timing_in_out.gtkw
+gtkwave .\doc\gtkwave_timing\timing.vcd .\doc\gtkwave_timing\timing_hlt.gtkw
+gtkwave .\doc\gtkwave_timing\slow.vcd .\doc\gtkwave_timing\timing_stall.gtkw
 ```
 
-The first line records an ADD instruction, a write to R2, and the resulting flags. The second records a data memory write at address 2A with value D6 and no register write.
+The SLOW_ECHO session also loads `io_port`, `io_wdata`, and the peripheral ready signal. GTKWave shows these source signals; the instruction band labels and combined retire RF write labels in the PNGs are annotations drawn by the timing script, not separate VCD signals.
 
-## 8. Additional part: the FPU
+![GTKWave CPU testbench capture](doc/img/Waveforms/dsd8%20cpu.png)
 
-The FPU is a team add on outside the frozen processor instruction set. Programs access it only through I/O ports. It represents IEEE 754 binary16 values with one sign bit, five exponent bits, ten fraction bits and exponent bias 15. Normal values have a hidden leading one. Subnormal values have no hidden one and use an effective exponent of minus fourteen. An all ones exponent with a zero fraction is infinity; a nonzero fraction is NaN. Finite results use round to nearest, ties to even. The open findings below limit its IEEE 754 behavior. See [FPU_NOTES.md](doc/FPU_NOTES.md) for the detailed review.
+Figure 22 shows clock, reset, I/O request and ready, pending read state, register and memory retirement enables, retirement, and halt status.
 
-| Port | Access | Use |
+**Figure 22. CPU request and retirement signals.**
+
+## 7. Additional part: binary16 FPU
+
+The FPU is a team add on outside the frozen processor instruction set. It adds no instruction and is reached only through the I/O ports. Its purpose is to let a program provide two binary16 operands, request addition, subtraction, or multiplication, and read the binary16 result and status. This section describes both the software model used by the project and the RTL hardware that implements the add on.
+
+Figure 23 shows the boundary between the FPU and the processor. The CPU issues ordinary I/O reads and writes; `io_bus` decodes the FPU address range and forwards the active request. The FPU does not connect to the CPU datapath as an instruction execution unit.
+
+![FPU architecture](doc/img/dsd8_fpu_architecture.svg)
+
+**Figure 23. The FPU is reached from the processor through the memory mapped I/O bus.**
+
+The hardware has three main parts. `fpu_top` is the interface and control block: it stores the operands and operation code, exposes the port read data and status, tracks the busy countdown, and commits the selected result and exception flags. `fpu_add` is a combinational arithmetic unit that performs both addition and subtraction, selected by its `sub` input. `fpu_mul` is a separate combinational multiplier. Both arithmetic units receive the stored operands continuously; `fpu_top` selects the operation's result when it commits the answer. Figure 24 shows this shared operand path and result selection.
+
+![FPU arithmetic internals](doc/img/dsd8_fpu_internals.svg)
+
+**Figure 24. The add and multiply datapaths operate from the stored operands, and the control block commits the selected result and flags.**
+
+Inside `fpu_add`, the RTL extracts sign, exponent, and fraction fields, supplies the hidden bit for normal values, and uses no hidden bit for subnormals. Subtraction is implemented by flipping the sign of operand B before combining the signed significands. The significands are shifted to a common exponent, combined, and passed to the packing logic. The packing logic finds the leading one, normalizes the magnitude, rounds it, and forms the sign, exponent, and fraction fields. `rounded_right` performs right shift rounding to nearest, ties to even. `pack_value` generates the binary16 bits, while `pack_inexact` detects nonzero bits discarded during packing.
+
+Inside `fpu_mul`, the sign is the XOR of the operand signs. After unpacking, the two significands are multiplied as integers, producing the product used by the packer. The effective exponents are combined and the scales of the two significands are accounted for in the product base. The result then follows the same broad stages of normalization, rounding, and packing. The multiply module also has its own `rounded_right`, `pack_value`, and `pack_inexact` functions.
+
+These are combinational arithmetic paths, while the port registers and operation state are sequential state in `fpu_top`. Thus the arithmetic result is formed from the current stored operands, but software sees it as a completed operation only after the control block's three cycle protocol. The existing synthesis findings show that `fpu_top` contains the operand, result, status, and control state, while `fpu_add` and `fpu_mul` account for the two arithmetic datapaths; see [RTL synthesis](#8-rtl-synthesis) and [`doc/SYNTHESIS.md`](doc/SYNTHESIS.md).
+
+### Software model and hardware relationship
+
+The project has a functional FPU model in [`tools/dsd8sim.py`](tools/dsd8sim.py), in addition to the RTL hardware. The model stores the same two 16 bit operands and result, maps the FPU ports, and converts the operand bit patterns with Python's `struct` binary16 format (`"e"`). It then uses Python arithmetic for the selected operation and packs the result back to binary16. The model uses a short countdown so the conformance program can poll a done status; it is intended to support functional program traces, not to reproduce the RTL's internal arithmetic stages or I/O bus timing. Its status model also does not expose the RTL's four exception flags. The RTL remains the implementation whose bus handshake, cycle timing, and arithmetic status are tested by the hardware benches.
+
+At the assembly level, a program writes the low and high bytes of both operands, writes the operation and start bit, polls status, then reads the low and high result bytes. The exact register map and `local05_fpu.asm` polling example are given below in [Ports and software protocol](#ports-and-software-protocol).
+
+### IEEE 754 binary16
+
+IEEE 754 defines floating point encodings and arithmetic behavior, including signed zero, normalized and subnormal finite values, infinities, NaNs, rounding modes, and exception conditions. Binary16 is the 16 bit format used by this FPU: one sign bit, five exponent bits, and ten stored fraction bits. For a normal finite value, the encoded value is `(-1)^sign × 2^(exponent field − 15) × (1 + fraction / 1024)`. For a subnormal, it is `(-1)^sign × 2^-14 × (fraction / 1024)`, with no implicit leading one.
+
+An exponent field of zero encodes signed zero when the fraction is zero, or a subnormal when it is nonzero. An exponent field of 31 encodes infinity when the fraction is zero and NaN when it is nonzero. The sign bit distinguishes positive and negative zero and gives the sign of finite values and infinities. These encodings extend the finite range below the smallest normal value and represent special results such as overflow and invalid operations.
+
+Table 12 lists binary16 limits returned by `numpy.finfo(numpy.float16)` and checked against the field encodings used by the RTL.
+
+**Table 12. Binary16 format and representable range.**
+
+| Property | Value | Encoding or detail |
+|---|---:|---|
+| Sign bits | 1 | Bit 15 |
+| Exponent bits | 5 | Bits 14 through 10; bias 15 |
+| Fraction bits | 10 | Bits 9 through 0 |
+| Significant bits | 11 | Ten stored bits plus the hidden one for normal values |
+| Largest finite value | 65504 | `0x7BFF` |
+| Smallest normal value | 0.00006103515625 | `2^-14`, `0x0400` |
+| Smallest subnormal value | 0.000000059604644775390625 | `2^-24`, `0x0001` |
+| Epsilon at one | 0.0009765625 | `2^-10`, `0x1400` |
+| Decimal digits | 3 | NumPy `finfo` value |
+| Special values | Signed zero, infinity, NaN | Exponent zero or 31 |
+
+For finite values, binary16 represents both signs from the smallest subnormal magnitude, `2^-24`, through the largest finite magnitude, `65504`. The smallest normal magnitude is `2^-14`. Normal values have 11 bits of significand precision when the hidden bit is included, which corresponds to about three decimal digits; the spacing between 1 and the next larger representable value is `2^-10`.
+
+The RTL implements binary16 add, subtract, and multiply with round to nearest, ties to even. It decodes and produces subnormals, signed zero inputs, infinities, and NaNs. Finite overflow produces signed infinity, and underflow can produce a subnormal or zero. Its exposed exception status is invalid, overflow, underflow, and inexact. This is a limited set of operations and status behavior rather than a complete implementation of every IEEE 754 operation and rule: there is no division or divide by zero flag, NaN payload and sign are not preserved because NaNs are packed as canonical quiet NaN `0x7E00`, and the adder packs an exact zero magnitude as positive zero, so some IEEE signed zero results have the wrong sign. The RTL also sets invalid for every NaN input, including a quiet NaN; that remains an open bug.
+
+### Components and algorithms
+
+Table 13 names the top level and arithmetic components plus the packing functions used by the two arithmetic units.
+
+**Table 13. FPU component interfaces.**
+
+| Component | Purpose | Inputs | Outputs |
+|---|---|---|---|
+| `fpu_top` | Stores operands and status, starts operations, and commits a result | `clk`, `rst_n`, `port`, `wdata`, `rd`, `wr` | `rdata`, `ready`, operands, result, busy, done, and exception flags |
+| `fpu_add` | Performs add or subtract on binary16 operands | `a`, `b`, `sub` | Result, invalid, overflow, underflow, inexact |
+| `fpu_mul` | Multiplies binary16 operands | `a`, `b` | Result, invalid, overflow, underflow, inexact |
+| `rounded_right` | Shifts an integer right and rounds ties to even | Integer value and shift amount | Rounded integer value |
+| `pack_value` | Normalizes a magnitude and builds the binary16 sign, exponent, and fraction | Magnitude, exponent base, sign | 16 bit binary16 value |
+| `pack_inexact` | Detects discarded nonzero bits during packing | Magnitude and exponent base | Inexact flag |
+
+The packing functions are local to the arithmetic modules, not separate RTL modules. The add and subtract algorithm is:
+
+1. Split both operands into sign, exponent, and fraction, and flip B's sign for subtraction.
+2. Handle NaN, infinity, and the zero pair before finite arithmetic.
+3. Use the hidden bit for normal values and no hidden bit for subnormals.
+4. Align the integer significands at a common exponent. For opposite signs, subtract the magnitudes through signed integer addition.
+5. Normalize the resulting magnitude, round to nearest with ties to even, and pack a normal or subnormal result.
+6. Set the overflow, underflow, and inexact outputs from the packed result and discarded bits.
+
+The multiply algorithm is:
+
+1. Split both operands and calculate the result sign as the XOR of operand signs.
+2. Handle NaN, infinity times zero, infinity, and zero cases.
+3. Build the two 11 bit significands, omitting the hidden bit for subnormals.
+4. Multiply the significands to form the integer product and add the effective exponents, subtracting the two significand scales.
+5. Normalize, round to nearest with ties to even, and pack the result.
+6. Set overflow, underflow, and inexact from the packed result and discarded bits.
+
+The code uses an integer remainder and halfway comparison to implement guard and tie handling. It does not carry separate guard, round, and sticky registers. The least significant retained bit selects the even result at an exact halfway point.
+
+### Ports and software protocol
+
+Table 14 gives the register map implemented by `fpu_top`.
+
+**Table 14. FPU port map.**
+
+| Port | Access | Function |
 |---|---|---|
-| 0x50 | Read and write | Operand A low byte |
-| 0x51 | Read and write | Operand A high byte |
-| 0x52 | Read and write | Operand B low byte |
-| 0x53 | Read and write | Operand B high byte |
-| 0x54 | Write | Start in bit 0; operation in bits 2:1 |
-| 0x55 | Read | Busy bit 0, done bit 1, invalid bit 2, overflow bit 3, underflow bit 4, inexact bit 5 |
-| 0x56 | Read | Result low byte |
-| 0x57 | Read | Result high byte |
+| `0x50` | Read and write | Operand A low byte |
+| `0x51` | Read and write | Operand A high byte |
+| `0x52` | Read and write | Operand B low byte |
+| `0x53` | Read and write | Operand B high byte |
+| `0x54` | Write | Start in bit 0; operation in bits 2:1 |
+| `0x55` | Read | Busy bit 0, done bit 1, invalid bit 2, overflow bit 3, underflow bit 4, inexact bit 5 |
+| `0x56` | Read | Result low byte |
+| `0x57` | Read | Result high byte |
 
-The start write is accepted while idle. The result is committed after three clock cycles, busy clears and done sets. The CPU I/O instruction itself takes two cycles at minimum because the CPU first records the request and then completes it on a ready edge. A slow peripheral adds wait cycles. These timings are visible to programs.
+Operation codes are add `00`, subtract `01`, multiply `10`, and reserved `11`. `io_bus` selects the FPU only for addresses `0x50` through `0x57`. It gates `fpu_rd` and `fpu_wr` with the active request direction, routes the FPU read data to the CPU, and returns ready for an active request. Other ports are outside this decode range and cannot write the FPU registers.
 
-Writes while busy are ignored. An accepted start clears done and the exception flags. A result read before done returns the previous result. The `ready` output of `fpu_top` is always high, and the top level leaves it unconnected.
+An accepted start requires a write to `0x54`, bit 0 set, and `busy` clear. It clears done and exception flags and loads a two count. Two following rising edges decrement the counter. On the third edge, `fpu_top` commits the selected result and flags, clears busy, and sets done. Starts and register writes while busy are ignored. Reading the result before done returns the previous result. Reset is synchronous and active low; the operand, result, status, operation, and counter registers reset to zero.
 
-The repository program uses this polling loop:
+This three cycle latency is visible to software. [`local05_fpu.asm`](tests/conformance/local05_fpu.asm) polls the done bit, so a timing change can change the program's behavior:
 
 ```asm
 WAIT: IN R3, 0x55
@@ -319,105 +585,198 @@ AND R5, R3, R4
 BEQ WAIT
 ```
 
-The loop reads status port 0x55, masks done bit 1, and repeats while the result is not done. `io_bus` decodes ports 0x50 through 0x57 to `fpu_top`. `fpu_top` drives both arithmetic units combinationally and selects the add or multiply result when committing it.
+### Model and numeric checks
 
-```mermaid
-flowchart TD
-    Cpu["DSD 8 CPU"]
-    Bus["io_bus port decode"]
-    Top["fpu_top registers and timing"]
-    Add["fpu_add add or subtract"]
-    Mul["fpu_mul multiply"]
-    Result["result and status"]
-    Cpu -->|"I/O request"| Bus
-    Bus -->|"ports 0x50 to 0x57"| Top
-    Top -->|"operation 00 or 01"| Add
-    Top -->|"operation 10"| Mul
-    Add -->|"combinational result and flags"| Top
-    Mul -->|"combinational result and flags"| Top
-    Top -->|"read result or status"| Result
-    Result -->|"I/O read data"| Bus
-    Bus -->|"I/O response"| Cpu
-```
+The Python model in [`tools/dsd8sim.py`](tools/dsd8sim.py) unpacks and packs values with Python's binary16 `struct` format and calculates the selected operation functionally. It uses a three instruction countdown for polling, but it does not model the RTL bus ready timing or all four exception flags. The model supports conformance trace generation; it is not cycle level evidence for the RTL arithmetic.
 
-Open FPU findings are the negative zero sign loss in add or subtract and the invalid status flag being set for quiet NaN inputs. NaN results use a canonical encoding rather than retaining an input payload. These are documented as open findings, not fixed.
+Two bit level examples were checked with NumPy binary16. For `1.5 + 2.0`, the inputs are `0x3E00` (`0 01111 1000000000`) and `0x4000` (`0 10000 0000000000`). Their integer significands are 1536 and 1024. The adder aligns them to a common base of minus ten, giving 1536 and 2048. Their sum is 3584, or `3.5` at that base. Normalization and rounding produce exponent field 16 and fraction `0x300`, so the packed result is `0x4300`. For `1.5 * 2.0`, the significand product is `1536 * 1024 = 1572864`, and the product base is minus nineteen. The exact value is `3.0`; normalization produces exponent field 16 and fraction `0x200`, so the packed result is `0x4200`. NumPy returns `0x4300` and `0x4200` for these operations.
+
+Table 15 summarizes the standalone bench and the NumPy comparison performed for this report.
+
+**Table 15. FPU test and numerical comparison results.**
+
+| Check | Cases | Result |
+|---|---:|---|
+| `tb_fpu.v` | 11 directed operation cases | PASS in the unit bench run |
+| NumPy add comparison | 10000 random pairs and 22 directed pairs | 599 random mismatches, all NaN encodings; 3 directed mismatches, 2 NaN encodings and one negative zero |
+| NumPy subtract comparison | 10000 random pairs and 22 directed pairs | 603 random mismatches, all NaN encodings; 2 directed mismatches, one NaN encoding and one negative zero |
+| NumPy multiply comparison | 10000 random pairs and 22 directed pairs | 605 random mismatches, all NaN encodings; 3 directed mismatches, all NaN encodings |
+
+NumPy 2.2.6 was the reference, with seed `20261209`. Directed cases include zero, negative zero, one, largest finite, smallest normal and subnormal, infinity, NaN, `x - x`, overflow, and underflow. The NaN bit differences are the documented canonicalization limit. The negative zero differences are real bugs. The quiet NaN invalid flag is a separate control flag bug and is not included in result bit counts. No bug was fixed. See [`doc/FPU_NOTES.md`](doc/FPU_NOTES.md) for the complete findings and [`doc/SYNTHESIS.md`](doc/SYNTHESIS.md) for the existing FPU synthesis numbers.
+
+The open negative zero result has low severity. Incorrect invalid status for a quiet NaN has medium severity. Canonical NaN encoding is a documented low severity limit, not a result arithmetic bug.
+
+![GTKWave FPU top testbench capture](doc/img/Waveforms/fpu%20top.png)
+
+Figure 25 shows the clock, reset, read and write enables, ready, start, busy, done, and exception status signals. Operands and result data are not displayed in this saved view.
+
+**Figure 25. FPU top control and status signals.**
+
+![GTKWave FPU add testbench capture](doc/img/Waveforms/fpu%20add.png)
+
+Figure 26 shows the add and subtract control, busy and done state, and exception flags. Operand and result values are not displayed in this saved view.
+
+**Figure 26. FPU add control and status signals.**
+
+![GTKWave FPU multiply testbench capture](doc/img/Waveforms/fpu%20mul.png)
+
+Figure 27 shows the multiply control, busy and done state, exception flags, and internal product. Operand values and the packed output are not displayed in this saved view.
+
+**Figure 27. FPU multiply control and status signals.**
+
+## 8. RTL synthesis
+
+RTL synthesis translates Verilog into technology independent primitive cells. The carried forward findings report Yosys 0.71, git revision `b4c586fd3`, through `yowasp-yosys 0.71.0.0.post1285`. Synthesis was not rerun for this report. The prior report names `scripts/yosys_flow.ys` and describes `read_verilog`, hierarchy checks, `proc`, `opt`, `check -assert`, `synth -noabc`, and `stat`. That script is absent from this checkout, so its exact contents and options cannot be confirmed. This is an open reproducibility item listed at the end of the report.
+
+The memory counts distinguish data storage from instruction storage. `data_memory` contains 256 by 8 storage and maps to 2048 DFFE cells and 2048 logical memory bits. `register_file` contains 8 by 8 storage and maps to 64 SDFFCE cells and 64 logical memory bits. `instr_memory` contains 512 by 16 initialized read only storage and reports 8192 logical memory bits. The `dsd8_cpu` total is 2112 memory bits because instruction memory belongs to `dsd8_top`.
+
+Table 16 gives the carried forward processor module results.
+
+**Table 16. Processor module synthesis findings.**
+
+| Design | Cells | Flip flops | Memory bits | Latches | AND | XOR | MUX | Check |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `alu` | 292 | 0 | 0 | 0 | 89 | 25 | 19 | 0 problems |
+| `control_unit` | 122 | 0 | 0 | 0 | 35 | 0 | 7 | 0 problems |
+| `data_memory` | 4656 | 2048 | 2048 | 0 | 560 | 0 | 2040 | 0 problems |
+| `dsd8_cpu` | 5537 | 2187 | 2112 | 0 | 759 | 33 | 2258 | 0 problems |
+| `io_bus` | 224 | 24 | 0 | 0 | 53 | 0 | 48 | 0 problems |
+| `prog_counter` | 38 | 9 | 0 | 0 | 11 | 8 | 9 | 0 problems |
+| `register_file` | 209 | 64 | 64 | 0 | 21 | 0 | 112 | 0 problems |
+| `instr_memory` | 58 | 0 | 8192 | 0 | 0 | 0 | 56 | 0 problems |
+| `instr_decoder` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 problems |
+| `flags_reg` | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 problems |
+
+Table 17 gives the carried forward FPU module results.
+
+**Table 17. FPU module synthesis findings.**
+
+| Design | Cells | Flip flops | Memory bits | Latches | AND | XOR | MUX | Check |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `fpu_add` | 5595 | 0 | 0 | 0 | 1737 | 769 | 1627 | 0 problems |
+| `fpu_mul` | 4509 | 0 | 0 | 0 | 1509 | 658 | 1267 | 0 problems |
+| `fpu_top` | 9368 | 58 | 0 | 0 | 3182 | 1356 | 2478 | 0 problems |
+
+Table 18 gives the carried forward integrated top result.
+
+**Table 18. Integrated top synthesis findings.**
+
+| Design | Cells | Flip flops | Memory bits | Latches | AND | XOR | MUX | Check |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `dsd8_top` | 15096 | 2217 | 10304 | 0 | 3986 | 1398 | 4803 | 0 problems |
+
+The cell counts include the reported flip flops. `fpu_top` contains 58 flip flops for its control, operand, result, and status state. The arithmetic datapaths are combinational in RTL: the reported `fpu_add` count is 5595 cells and `fpu_mul` is 4509, compared with 9368 for `fpu_top`, which includes state and selection logic. The integrated `dsd8_top` reports 15096 cells. These figures show the relative primitive counts in the existing synthesis results; they are not FPGA LUT or board resource counts. All checked designs report zero inferred latches and zero problems from `check -assert`. The 2217 top level flip flops are 28 fewer than the separate CPU and FPU top counts added together. The prior report attributes this difference to optimization when subhierarchy outputs are unconnected or unused; the available findings do not identify each removed register.
+
+The ALU source shows a shared 9 bit adder for ADD, SUB, and CMP. Primitive cell totals do not prove a specific adder mapping, which is the limit of the evidence for R15. The prior report also records a comparison of the old and revised `fpu_add` normalization loops in a scratch testbench outside the repository. It tested 100 special pairs per operation and 200000 deterministic random pairs per operation for add and subtract, totaling 400200 pair operation cases, with zero differences in result and four flags. It records 14 of 14 unit benches and 48 of 48 conformance programs passing after that change. These are carried forward results, not tests rerun for this report.
+
+No place and route, timing closure, clock frequency, power estimate, FPGA resource mapping, or synthesized netlist simulation is available. The logical memory bit counts do not establish block RAM inference. The synthesis counts are technology independent primitive cells, not FPGA LUTs. See [`doc/SYNTHESIS.md`](doc/SYNTHESIS.md), the single source of truth for these reported values.
+
+![Yosys synthesis cells by module](doc/img/synthesis_cells.svg)
+
+Figure 28 compares the existing reported primitive cell totals.
+
+**Figure 28. Yosys synthesis cells by module.**
+
+![Processor and FPU cell comparison](doc/img/processor_vs_fpu.svg)
+
+Figure 29 compares processor and FPU top level counts using the existing findings.
+
+**Figure 29. Processor logic compared with FPU top logic.**
+
+The counts do not include place and route, timing closure, or power estimation. The ALU RTL shows the shared 9 bit adder required by R15, but the technology independent cell totals do not prove a specific adder mapping.
 
 ## 9. Process of development
 
-The repository assigns modules to members and records integration issues, but it does not contain dated implementation records for every module. The recorded CPU integration connected the decoder, PC, register file, flags, ALU, data memory and control unit, then compared instruction traces against the golden simulator. Exact pass counts at each integration stage were not preserved.
+The repository records separate module ownership and a staged verification plan. The implementation path is:
 
-The first attempted clocked control FSM asserted halted before the HLT trace line, so the trace comparison stopped without the final HLT record. That attempt also changed when `local05_fpu` sampled status. The second clocked FSM passed the conformance run recorded in `BUGS.md`, but the frozen control unit bench expected combinational outputs. The final design keeps `control_unit` combinational and places I/O wait, HLT and retirement timing in `dsd8_cpu`.
+1. Define the frozen interfaces and module ownership.
+2. Build the fetch and decode modules, register file, and ALU with unit benches.
+3. Add flags, data memory, control, and I/O modules with their own benches.
+4. Integrate the modules in `dsd8_cpu`.
+5. Run the conformance harness against the Python reference simulator.
+6. Connect the CPU and I/O bus in `dsd8_top`.
+7. Add the memory mapped FPU and test programs without adding a processor opcode.
 
-## 10. Reported bugs and how they were resolved
+The module tests isolate small behavior. The conformance harness then checks the complete instruction path. The current module and test structure is visible in [`rtl/`](rtl/) and [`tb/`](tb/).
 
-The table summarizes the entries in [BUGS.md](BUGS.md). Historical findings are shown as recorded; the two FPU findings remain open.
+The repository bug log records two failed clocked control unit attempts. The first changed HLT trace timing and when the FPU status was sampled. The second passed the conformance suite recorded at the time but failed the frozen control unit bench, which expected combinational outputs. The final control unit remains combinational; the CPU owns request waiting, HLT timing, and retirement.
 
-| ID | Finding | Recorded outcome |
+## 10. Reported bugs and resolutions
+
+The authoritative issue list is [`BUGS.md`](BUGS.md). The table below highlights the implementation lessons. Open FPU findings remain open.
+
+Table 19 summarizes the principal fixed and open findings.
+
+**Table 19. Bug summary.**
+
+| ID | Finding | How it was resolved |
 |---|---|---|
-| BUG01 | ADD, SUB and CMP initially used separate arithmetic operators | Fixed by sharing the 9 bit adder |
-| BUG02 | ALU temporary value was not assigned on every path | Fixed by removing the variable and assigning combinational defaults |
-| BUG03 | CPU initially duplicated module state and logic | Fixed by instantiating the separately tested modules |
-| BUG04 | First FSM attempt asserted halted before the HLT trace line | Fixed by keeping halt and retirement timing in the CPU |
-| BUG05 | First FSM attempt changed FPU status sampling time | Fixed by restoring the original instruction timing |
-| BUG06 | Second clocked FSM conflicted with the frozen combinational control unit bench | Fixed by keeping the control unit combinational |
-| BUG07 | Control unit had no direction input for IN versus OUT | Fixed by mapping the instruction direction bit through `cu_cond` |
-| BUG08 | README described T09 incorrectly | Fixed by distinguishing the overflow test from the local memory test |
-| BUG09 | Control integration changed HLT and FPU timing | Fixed by keeping pending and retirement timing in the CPU |
-| BUG10 | Add or subtract can return positive zero for a negative zero result | Open, not fixed |
-| BUG11 | Quiet NaN operands set the invalid status flag | Open, not fixed |
+| BUG01 | ADD, SUB, and CMP used separate arithmetic operators instead of the required shared adder | The ALU now selects `b` or its complement and uses one 9 bit sum |
+| BUG02 | An ALU temporary was assigned only in selected branches | The incomplete temporary was removed and combinational outputs receive defaults |
+| BUG03 | The CPU duplicated register, ALU, flags, and memory logic | The CPU now instantiates the separately tested modules |
+| BUG04 | The first FSM asserted halted before the HLT trace line | Halt and retirement timing are handled in the CPU |
+| BUG05 | The first FSM changed when `local05_fpu` sampled status | The final design keeps instruction timing and waits only for I/O readiness |
+| BUG06 | The second clocked FSM conflicted with the frozen combinational control unit bench | The control unit remains combinational |
+| BUG07 | The control unit had no direct IN or OUT direction input | The CPU maps the instruction direction bit and gates the request |
+| BUG08 | Documentation described T09 as a memory test | The test is identified as signed overflow |
+| BUG09 | Early control integration changed HLT and FPU timing | The CPU owns I/O pending, halt pending, and retirement timing |
+| BUG10 | Add and subtract can lose the sign of a negative zero result | Open, not fixed |
+| BUG11 | Quiet NaN input incorrectly sets invalid | Open, not fixed |
 
-The bug log records five findings under review, three under conformance diff, two under unit test and two under inspection. BUG09 appears in both the conformance diff and unit test categories, so the category total counts finding methods, not unique rows.
+### Why the shared adder matters
 
-### Three instructive examples
+R15 requires ADD, SUB, and CMP to use the same 9 bit adder. For subtraction and compare, the ALU adds the complement of the second operand and one. That convention makes C equal to one mean no borrow.
 
-**Shared adder.** The initial ALU had separate addition and subtraction operators for ADD, SUB and CMP. This conflicted with R15. The final ALU selects `b` or its complement and uses one 9 bit sum; for SUB and CMP it adds one, making C = 1 mean no borrow.
+### What the control unit attempts taught us
 
-**First FSM attempt.** The recorded failure was a trace timing error, not an arithmetic result error. The current HLT waveform gives the observable sequence:
-
-| Cycle | Current design event |
-|---|---|
-| 1 | HLT retires and the trace line is written |
-| 2 | `halted` asserts and retirement stops |
-
-The earlier attempt asserted `halted` before the HLT trace line. The old FSM source and its cycle waveform were not retained, so its exact cycle count cannot be reconstructed. The FPU timing visible to `local05_fpu` is:
-
-| Edge relative to accepted start | Busy | FPU action |
-|---|---|---|
-| Start edge | 1 | Store operation and set countdown to 2 |
-| First following edge | 1 | Decrement countdown |
-| Second following edge | 1 | Decrement countdown to zero |
-| Third following edge | 0 | Commit result, clear busy and set done |
-
-**Second FSM attempt.** `BUG06` records that the clocked control unit did not match the frozen `tb_control_unit.v` contract, which checks combinational outputs. The final design satisfies that contract by leaving the control unit combinational and keeping stateful sequencing in the CPU.
-
-The repository has no Git history. TODO(team): add commit links if the history becomes available.
+The first attempt exposed an integration timing problem: halted became visible before the HLT retirement line. The FPU polling program also made timing changes observable. The second attempt showed that a design can pass program level checks and still violate a frozen unit bench interface. Keeping the controller combinational and moving sequence state into the CPU satisfies both boundaries.
 
 ## 11. Test bench design strategy
 
-The verification uses three layers. The self checking Verilog benches test modules and integrated wrappers. The constrained random ALU bench compares the RTL against an independent behavioral reference and reports coverage. The conformance runner executes programs in the Python golden simulator and in RTL, then compares their retirement traces.
+The verification uses three layers.
 
-| Unit bench | What it checks |
+Table 20 distinguishes module, randomized ALU, and program trace checks.
+
+**Table 20. Verification layers.**
+
+| Layer | What it checks |
 |---|---|
-| `tb_alu_example.v` | Directed results and flags for the ALU operation set |
-| `tb_alu_random.v` | Constrained random ALU results, flags and corner operand coverage |
-| `tb_control_unit.v` | Combinational instruction controls, branch decisions and I/O control |
-| `tb_cpu.v` | CPU execution of the assembled top demo and retirement behavior |
-| `tb_data_memory.v` | Data memory initialization, reads and writes |
-| `tb_dsd8_top.v` | Top level instruction execution and visible output |
-| `tb_flags_reg.v` | Flag reset, enabled update and hold behavior |
-| `tb_fpu.v` | FPU ports, arithmetic results, status, special values and operation timing |
+| Module unit benches | Individual modules and integrated wrappers |
+| Constrained random ALU bench | ALU outputs, flags, corner inputs, and directed cases |
+| Conformance programs | Python reference trace against RTL retirement trace |
+
+The 14 self checking unit benches are:
+
+Table 21 lists each unit bench and its target behavior.
+
+**Table 21. Unit bench coverage.**
+
+| Bench | Coverage |
+|---|---|
+| `tb_alu_example.v` | Directed ALU operations and flags |
+| `tb_alu_random.v` | Seeded random operations and corner coverage |
+| `tb_control_unit.v` | Opcode control and branch decisions |
+| `tb_cpu.v` | CPU execution and retirement |
+| `tb_data_memory.v` | Data memory reads and writes |
+| `tb_dsd8_top.v` | Integrated top level behavior |
+| `tb_flags_reg.v` | Flag reset, update, and hold |
+| `tb_fpu.v` | FPU arithmetic, status, and timing |
 | `tb_instr_decoder.v` | Instruction field decoding |
-| `tb_instr_memory.v` | Instruction image loading and addressed reads |
-| `tb_io_bus.v` | Port decode, I/O data, request routing and ready behavior |
-| `tb_module_smoke.v` | Basic module connectivity and integrated datapath operation |
-| `tb_prog_counter.v` | Reset, increment, branch load and hold behavior |
-| `tb_register_file.v` | Register reset, reads, writes and same cycle read behavior |
+| `tb_instr_memory.v` | Instruction image reads |
+| `tb_io_bus.v` | Port decode and ready behavior |
+| `tb_module_smoke.v` | Basic module connectivity |
+| `tb_prog_counter.v` | Reset, increment, branch, and hold |
+| `tb_register_file.v` | Register reads, writes, reset, and same cycle behavior |
 
-The random test used seed 20261029 and ran 12,000 operand pairs for each of the eight ALU operations, for 96,000 random pairs total. It reported zero mismatches. It also checked 206 directed vectors for defined operations and 16 vectors for out of range operation codes.
+The constrained random ALU test uses seed `20261029`. It runs 12,000 pairs for each of eight operations, for 96,000 random pairs total. The run in this report found zero mismatches. It also checked 206 directed vectors for valid operations and 16 vectors for out of range operation codes.
 
-The required corner operands are 00, 01, 7F, 80 and FF. The bench reports the number of appearances in each input and the number of the 25 possible corner pairs hit. These are coverage observations, not assertions that all possible byte pairs were checked.
+The required corner byte values are `0x00`, `0x01`, `0x7F`, `0x80`, and `0xFF`. The table shows how many times each appeared as operand A and operand B. Each operation hit all 25 possible corner pairs.
 
-| Operation | 00 A/B | 01 A/B | 7F A/B | 80 A/B | FF A/B | Corner pairs hit |
+Table 22 gives the measured corner operand coverage.
+
+**Table 22. ALU corner operand coverage.**
+
+| Operation | `00` A/B | `01` A/B | `7F` A/B | `80` A/B | `FF` A/B | Corner pairs |
 |---|---:|---:|---:|---:|---:|---:|
 | ADD | 925 / 887 | 980 / 944 | 894 / 927 | 962 / 893 | 912 / 901 | 25 / 25 |
 | SUB | 948 / 963 | 951 / 934 | 948 / 916 | 956 / 939 | 894 / 922 | 25 / 25 |
@@ -428,16 +787,20 @@ The required corner operands are 00, 01, 7F, 80 and FF. The bench reports the nu
 | SHR | 857 / 945 | 901 / 919 | 978 / 928 | 916 / 935 | 908 / 898 | 25 / 25 |
 | CMP | 941 / 918 | 954 / 941 | 916 / 914 | 917 / 934 | 905 / 906 | 25 / 25 |
 
-This demonstrates the R25 coverage evidence for both operand positions. It does not prove all possible input pairs, the whole processor datapath, timing with external hardware, or synthesized timing.
+This is evidence for R25. It does not test every possible operand pair, every processor state, hardware timing, or synthesized timing.
 
-## 12. Performance on our testbenches
+## 12. Performance on our design test benches
 
-The unit runner executed each bench and reported a pass. The random ALU result and coverage evidence are in Section 11.
+The command `python scripts/run_unit_tests.py` ran each self checking bench and reported 14 passes.
 
-| Unit bench | Result |
+Table 23 records the result for each bench.
+
+**Table 23. Unit bench results.**
+
+| Bench | Result |
 |---|---|
 | `tb_alu_example.v` | PASS |
-| `tb_alu_random.v` | PASS, 96,000 random pairs and zero mismatches |
+| `tb_alu_random.v` | PASS |
 | `tb_control_unit.v` | PASS |
 | `tb_cpu.v` | PASS |
 | `tb_data_memory.v` | PASS |
@@ -452,179 +815,104 @@ The unit runner executed each bench and reported a pass. The random ALU result a
 | `tb_register_file.v` | PASS |
 | **Total** | **14 / 14 passed** |
 
-## 13. Performance on supplied and other testbenches
+The constrained random ALU run also passed with zero mismatches across 96,000 random operand pairs.
 
-The table lists every program found under `tests/conformance`. Instructions and cycles came from the RTL trace and the VCD measured in this session. Line counts came from each assembly file.
+## 13. Performance on other designed test benches
 
-The repository describes T01 through T40 as team authored. The course specification describes T31 through T35 as I/O tests and T36 through T40 as integration programs, but the checked in files with those names are FPU programs. The checked in T05 is an addition carry test while the specification lists T05 as NOP; the checked in T09 is a signed overflow test while the specification lists T09 as a data memory initialization test. No original program set or Git history was present for direct comparison. The samples are worked examples from the specification, not the numbered conformance set.
+The conformance runner executes assembly programs in the Python reference simulator and RTL harness, then compares their trace files. The suite run for this report passed all 48 programs.
 
-| Program | Lines | Purpose and source | Result | Retired | Cycles |
-|---|---:|---|---|---:|---:|
-| `local01_boundaries` | 10 | Local register and immediate boundaries | PASS | 9 | 9 |
-| `local02_memory` | 8 | Local memory store, load and initialization | PASS | 7 | 7 |
-| `local03_flags` | 15 | Local flags, carry, overflow and branch checks | PASS | 7 | 7 |
-| `local04_io` | 6 | Local switches, LEDs and unmapped I/O | PASS | 5 | 9 |
-| `local05_fpu` | 18 | Local binary16 add and result read | PASS | 21 | 30 |
-| `local06_top_demo` | 3 | Local LED output demo | PASS | 3 | 4 |
-| `sample01_multiply` | 20 | Specification worked example, repeated addition | PASS | 51 | 52 |
-| `sample02_popcount` | 19 | Specification worked example, population count | PASS | 44 | 45 |
-| `T01_reset_and_zero_register` | 5 | Team program, register setup after reset | PASS | 4 | 4 |
-| `T02_immediate_bit_patterns` | 6 | Team program, boundary immediate values | PASS | 5 | 5 |
-| `T03_register_copy_network` | 7 | Team program, register copies | PASS | 6 | 6 |
-| `T04_nop_interleaving` | 7 | Team program, NOP behavior | PASS | 6 | 6 |
-| `T05_addition_carry` | 5 | Team program, addition carry | PASS | 4 | 4 |
-| `T06_subtraction_without_borrow` | 5 | Team program, subtraction without borrow | PASS | 4 | 4 |
-| `T07_subtraction_with_borrow` | 5 | Team program, subtraction with borrow | PASS | 4 | 4 |
-| `T08_signed_overflow_positive` | 5 | Team program, positive signed overflow | PASS | 4 | 4 |
-| `T09_signed_overflow_negative` | 5 | Team program, negative signed overflow | PASS | 4 | 4 |
-| `T10_logic_truth_table` | 7 | Team program, logic operations | PASS | 6 | 6 |
-| `T11_shift_left_edges` | 6 | Team program, left shift and carry | PASS | 5 | 5 |
-| `T12_shift_right_edges` | 5 | Team program, logical right shift | PASS | 4 | 4 |
-| `T13_zero_flag_from_logic` | 7 | Team program, zero flag from XOR | PASS | 5 | 5 |
-| `T14_negative_flag_from_sub` | 7 | Team program, negative flag and branch | PASS | 5 | 5 |
-| `T15_memory_round_trip` | 6 | Team program, store then load | PASS | 5 | 5 |
-| `T16_memory_address_zero` | 6 | Team program, data address zero | PASS | 5 | 5 |
-| `T17_memory_address_top` | 6 | Team program, data address FF | PASS | 5 | 5 |
-| `T18_memory_isolation` | 12 | Team program, independent memory addresses | PASS | 11 | 11 |
-| `T19_load_store_source_overlap` | 5 | Team program, source and address overlap | PASS | 4 | 4 |
-| `T20_compare_without_writeback` | 5 | Team program, compare without register write | PASS | 4 | 4 |
-| `T21_branch_equal` | 6 | Team program, equal branch | PASS | 4 | 4 |
-| `T22_branch_not_equal` | 7 | Team program, not equal branch | PASS | 5 | 5 |
-| `T23_branch_carry` | 7 | Team program, carry branch | PASS | 5 | 5 |
-| `T24_branch_no_carry` | 7 | Team program, no carry branch | PASS | 5 | 5 |
-| `T25_branch_negative` | 7 | Team program, negative branch | PASS | 5 | 5 |
-| `T26_branch_positive` | 7 | Team program, positive branch | PASS | 5 | 5 |
-| `T27_branch_overflow` | 7 | Team program, overflow branch | PASS | 5 | 5 |
-| `T28_branch_no_overflow` | 7 | Team program, no overflow branch | PASS | 5 | 5 |
-| `T29_countdown_loop` | 6 | Team program, finite countdown loop | PASS | 13 | 13 |
-| `T30_unconditional_jump` | 6 | Team program, unconditional jump | PASS | 3 | 3 |
-| `T31_fpu_add_binary16` | 18 | Team FPU program, binary16 add | PASS | 21 | 30 |
-| `T32_fpu_sub_binary16` | 18 | Team FPU program, binary16 subtract | PASS | 21 | 30 |
-| `T33_fpu_mul_binary16` | 18 | Team FPU program, binary16 multiply | PASS | 21 | 30 |
-| `T34_fpu_negative_add` | 18 | Team FPU program, negative add | PASS | 21 | 30 |
-| `T35_fpu_zero_multiply` | 18 | Team FPU program, zero multiply | PASS | 21 | 30 |
-| `T36_fpu_infinity_input` | 18 | Team FPU program, infinity input | PASS | 21 | 30 |
-| `T37_fpu_fractional_add` | 18 | Team FPU program, fractional add | PASS | 21 | 30 |
-| `T38_fpu_fractional_multiply` | 18 | Team FPU program, fractional multiply | PASS | 21 | 30 |
-| `T39_fpu_fractional_subtract` | 18 | Team FPU program, fractional subtract | PASS | 21 | 30 |
-| `T40_fpu_result_and_status_reads` | 18 | Team FPU program, result and status reads | PASS | 21 | 30 |
+Table 24 lists the program groups included in that run.
 
-The course supplied harness and reference peripheral model are in `tb/tb_dsd8.v` and `sim/peripherals.v`. The Python assembler and golden simulator are in `tools/`. The T01 through T40 assembly files are identified as authored for this project by `tests/conformance/README.md`; the original instructor T31 through T40 files were not present, so those original tests were not run.
+**Table 24. Conformance program groups.**
 
-## 14. Performance analysis
+| Program group | Count | Result | Source |
+|---|---:|---|---|
+| Team programs T01 to T40 | 40 | 40 / 40 passed | `tests/conformance/README.md` identifies them as written for this implementation |
+| Local regression programs | 6 | 6 / 6 passed | `local01` through `local06` |
+| Specification worked examples | 2 | 2 / 2 passed | `sample01_multiply`, `sample02_popcount` |
+| **Total** | **48** | **48 / 48 passed** | `scripts/run_conformance.py` |
 
-Cycles per instruction is measured as active rising clock edges from reset release through the HLT retirement edge, divided by retired instructions. The table repeats the measured program totals to make the CPI calculation explicit. The weighted average is total measured cycles divided by total retired instructions. The arithmetic mean is the mean of the per program CPI values.
+`T09_signed_overflow_negative.asm` exercises signed negative overflow. The unwritten location read is covered by `local02_memory`.
 
-| Program | Retired | Cycles | CPI |
+The T31 to T40 files in this checkout exercise the team FPU. The conformance README identifies T01 to T40 as team authored programs. The original course T31 to T40 programs described as I/O and integration tests are not present in this checkout, so this result must not be presented as a run of those original files.
+
+The retirement trace has ten fields: sequence, retired PC, instruction word, register write enable, register address, register data, memory write enable, memory address, memory data, and Z N C V flags after the instruction. Fields for disabled writes are zero.
+
+```text
+0001 000 105b 1 0 5b 0 00 00 0000
+0002 001 e102 0 0 00 0 00 00 0000
+0003 002 f000 0 0 00 0 00 00 0000
+```
+
+The first row records the LED value written by the demo program. The last row is the HLT instruction.
+
+## 14. Performance analysis and possible improvements
+
+Cycles per instruction is the number of active rising clock edges from the first edge after reset release through the edge where HLT retirement is visible, divided by the number of retired instructions. Each program was measured from the harness VCD and its RTL trace.
+
+Table 25 contains the aggregate measurements across the 48 programs.
+
+**Table 25. Measured processor performance.**
+
+| Measure | Result |
+|---|---:|
+| Programs measured | 48 |
+| Instructions retired | 512 |
+| Active clock cycles | 618 |
+| Weighted CPI | 1.207031 |
+| Arithmetic mean of program CPI | 1.122707 |
+| Minimum program CPI | 1.000 |
+| Maximum program CPI | 1.800 |
+| Program with the highest CPI | `local04_io` |
+
+Table 26 gives representative per program cycle counts.
+
+**Table 26. Example program cycle counts.**
+
+| Example | Retired | Cycles | CPI |
 |---|---:|---:|---:|
 | `local01_boundaries` | 9 | 9 | 1.000 |
-| `local02_memory` | 7 | 7 | 1.000 |
-| `local03_flags` | 7 | 7 | 1.000 |
 | `local04_io` | 5 | 9 | 1.800 |
 | `local05_fpu` | 21 | 30 | 1.429 |
 | `local06_top_demo` | 3 | 4 | 1.333 |
 | `sample01_multiply` | 51 | 52 | 1.020 |
 | `sample02_popcount` | 44 | 45 | 1.023 |
-| `T01_reset_and_zero_register` | 4 | 4 | 1.000 |
-| `T02_immediate_bit_patterns` | 5 | 5 | 1.000 |
-| `T03_register_copy_network` | 6 | 6 | 1.000 |
-| `T04_nop_interleaving` | 6 | 6 | 1.000 |
-| `T05_addition_carry` | 4 | 4 | 1.000 |
-| `T06_subtraction_without_borrow` | 4 | 4 | 1.000 |
-| `T07_subtraction_with_borrow` | 4 | 4 | 1.000 |
-| `T08_signed_overflow_positive` | 4 | 4 | 1.000 |
-| `T09_signed_overflow_negative` | 4 | 4 | 1.000 |
-| `T10_logic_truth_table` | 6 | 6 | 1.000 |
-| `T11_shift_left_edges` | 5 | 5 | 1.000 |
-| `T12_shift_right_edges` | 4 | 4 | 1.000 |
-| `T13_zero_flag_from_logic` | 5 | 5 | 1.000 |
-| `T14_negative_flag_from_sub` | 5 | 5 | 1.000 |
-| `T15_memory_round_trip` | 5 | 5 | 1.000 |
-| `T16_memory_address_zero` | 5 | 5 | 1.000 |
-| `T17_memory_address_top` | 5 | 5 | 1.000 |
-| `T18_memory_isolation` | 11 | 11 | 1.000 |
-| `T19_load_store_source_overlap` | 4 | 4 | 1.000 |
-| `T20_compare_without_writeback` | 4 | 4 | 1.000 |
-| `T21_branch_equal` | 4 | 4 | 1.000 |
-| `T22_branch_not_equal` | 5 | 5 | 1.000 |
-| `T23_branch_carry` | 5 | 5 | 1.000 |
-| `T24_branch_no_carry` | 5 | 5 | 1.000 |
-| `T25_branch_negative` | 5 | 5 | 1.000 |
-| `T26_branch_positive` | 5 | 5 | 1.000 |
-| `T27_branch_overflow` | 5 | 5 | 1.000 |
-| `T28_branch_no_overflow` | 5 | 5 | 1.000 |
-| `T29_countdown_loop` | 13 | 13 | 1.000 |
-| `T30_unconditional_jump` | 3 | 3 | 1.000 |
-| `T31_fpu_add_binary16` | 21 | 30 | 1.429 |
-| `T32_fpu_sub_binary16` | 21 | 30 | 1.429 |
-| `T33_fpu_mul_binary16` | 21 | 30 | 1.429 |
-| `T34_fpu_negative_add` | 21 | 30 | 1.429 |
-| `T35_fpu_zero_multiply` | 21 | 30 | 1.429 |
-| `T36_fpu_infinity_input` | 21 | 30 | 1.429 |
-| `T37_fpu_fractional_add` | 21 | 30 | 1.429 |
-| `T38_fpu_fractional_multiply` | 21 | 30 | 1.429 |
-| `T39_fpu_fractional_subtract` | 21 | 30 | 1.429 |
-| `T40_fpu_result_and_status_reads` | 21 | 30 | 1.429 |
+| `T31_fpu_add_binary16` through `T40_fpu_result_and_status_reads` | 21 each | 30 each | 1.429 |
 
-The measured total is 618 cycles for 512 retired instructions. Weighted CPI is 1.207 and arithmetic mean CPI is 1.123. Minimum CPI is 1.000. Maximum CPI is 1.800 for `local04_io`.
+The higher program CPI comes from waiting for I/O and polling the FPU status port. A ready local port still uses the CPU request and completion sequence. SLOW_ECHO can add further wait cycles. Ordinary instructions in the tested straight line programs retire on consecutive cycles.
 
-The type totals below use retirement intervals from the VCDs. I/O instructions average two cycles because the CPU first records the request, then completes it on a ready edge. The SLOW_ECHO directed waveform adds further wait cycles. HLT itself is one cycle in this measurement; the following halted assertion is outside the interval ending at HLT retirement.
+The longest evident combinational path from the RTL is instruction fetch and decode, register address selection, register read, ALU operation, writeback selection, and the register input. This describes the logic sequence in the source; it is not a gate depth or timing report. No synthesis timing tool was used, so no clock frequency or physical delay is claimed.
 
-| Instruction type | Retired | Measured cycles | CPI |
-|---|---:|---:|---:|
-| NOP | 3 | 3 | 1.000 |
-| LDI | 164 | 164 | 1.000 |
-| LD | 8 | 8 | 1.000 |
-| ST | 7 | 7 | 1.000 |
-| ADD | 20 | 20 | 1.000 |
-| SUB | 27 | 27 | 1.000 |
-| AND | 23 | 23 | 1.000 |
-| OR | 8 | 8 | 1.000 |
-| XOR | 3 | 3 | 1.000 |
-| SHL | 2 | 2 | 1.000 |
-| SHR | 10 | 10 | 1.000 |
-| CMP | 12 | 12 | 1.000 |
-| JMP | 8 | 8 | 1.000 |
-| Conditional branch | 63 | 63 | 1.000 |
-| IN and OUT | 106 | 212 | 2.000 |
-| HLT | 48 | 48 | 1.000 |
+Table 27 records possible improvements and their expected tradeoffs.
 
-The longest evident combinational path from the RTL is instruction fetch and decode, register address selection, combinational register read, ALU operation, writeback selection and the destination register input. This is a structural reading of the RTL, not a gate depth or timing measurement. No synthesis timing tool was available, so no clock frequency or critical path delay is claimed.
+**Table 27. Possible improvements.**
 
-The ISA has no ADD immediate instruction and no distinct register move opcode; the assembler implements MOV as OR of a register with itself. Some programs reserve a register for the value one, as the specification's sort example does, but R1 says R7 and every other register remain general purpose. The shared adder serves arithmetic and compare. I/O waits hold architectural state. Data memory uses a combinational read and clocked write model.
+| Bottleneck | Possible improvement | Expected effect and tradeoff |
+|---|---|---|
+| Serial fetch, decode, execute, and writeback path | Pipeline the datapath | Could improve instruction throughput; adds hazard and retirement complexity |
+| No ADD immediate instruction | Add an immediate arithmetic instruction | Could reduce instruction count; changes the frozen instruction set |
+| No dedicated register move instruction | Add a move encoding | Could reduce instruction count; changes the frozen instruction set |
+| One shared adder serves arithmetic and compare | Add a second adder | Could reduce contention in a redesigned datapath; costs area and changes the shared adder requirement |
+| I/O stalls while waiting for ready | Keep the request protocol and improve peripheral latency | Could reduce wait cycles without changing CPU correctness |
+| Data memory has no reset port | Revisit the memory interface or add reset support | Could satisfy R16 after reset; changes a frozen interface |
 
-Possible improvements are proposals only. Pipelining could improve instruction throughput but would add hazards and retirement ordering work. An ADD immediate or move instruction could reduce instruction count but would change the frozen ISA. A signed compare branch could simplify some programs but would also change the ISA. A data memory reset mechanism could meet R16 after reset, but the current frozen memory port list would need review.
+These are proposals, not implemented changes.
 
-## 15. Challenges, lessons learned and key takeaways
+## 15. Key takeaways and challenges
 
-The integration record shows that timing was part of the processor interface. The first clocked FSM changed when HLT retired and when `local05_fpu` observed status. The final CPU keeps those timing decisions in its pending and retirement registers.
+As a team, we learned that module interfaces and the timing around them are both part of the architecture. A clocked control unit looked like a natural implementation choice, but it conflicted with the frozen combinational control unit bench. The final design keeps the controller combinational and puts sequence state in the CPU. This experience showed us why a design choice must satisfy both the module contract and the integrated instruction behavior.
 
-The frozen control unit bench expected combinational outputs. A clocked control unit could not satisfy that contract even when the program traces matched. Keeping the controller combinational and sequencing waits in the CPU met both contracts.
+The HLT trace issue showed why retirement timing must be checked at the integration boundary. HLT must appear once in the trace before the halted state prevents further work. The FPU polling program showed that an add on can expose CPU timing to software even when the FPU is reached only through I/O. We also learned that a functional Python model and a clocked RTL implementation answer different questions: the model helps compare instruction results, while simulation waveforms are needed to inspect request timing and status changes.
 
-The data memory has no reset input. Initializing it works for the simulation start state, but it does not clear memory on a later reset. This remains open against R16.
+The golden trace is a useful safety net. It catches the first observable instruction where the RTL differs from the reference. It does not replace unit tests, corner cases, or hardware timing analysis. The ADD example reinforces this distinction: the trace checks the result and flags at retirement, while Figure 8 and its cycle table show when those values appear.
 
-The trace comparison provides a useful integration boundary. A byte difference identifies the first retired instruction where observable state diverges; a matching trace is a useful regression signal, but not proof for untested inputs. The bug log shows the shared adder issue was recorded during review, while control timing problems were exposed at integration.
+The data memory reset limitation remains open. Its initialization block sets the simulation start contents, but the module has no reset input to clear values on a later reset. The FPU negative zero and quiet NaN findings are also open. See [`BUGS.md`](BUGS.md) and [`doc/FPU_NOTES.md`](doc/FPU_NOTES.md).
 
+These are team level lessons grounded in the documented controller attempts, FPU polling program, and verification results. The project materials do not record separate first person reflections from each member, so individual experiences are not attributed here.
 
-## 16. Known limitations and open items
+## 16. How to run
 
-| Item | Current state |
-|---|---|
-| Data memory reset | `data_memory` has no reset input. Its `initial` block fills memory with zero at simulation startup, but reset does not clear values after they have changed. This does not fully implement R16 for a later reset. |
-| Control unit outputs | The CPU leaves the control unit `pc_en` and `retire` outputs unconnected and computes its own sequencing and retirement. This is intentional in the current integration. |
-| FPU negative zero | `fpu_add` can return positive zero when the mathematically correct result is negative zero. This remains open as BUG10. |
-| FPU quiet NaN | Quiet NaN input incorrectly sets the readable invalid flag. This remains open as BUG11. |
-| FPU NaN payload | NaN results use a canonical encoding and do not preserve an input payload. See [FPU_NOTES.md](doc/FPU_NOTES.md). |
-| Standalone top peripheral path | `dsd8_top` ties peripheral read data to zero and ready high and leaves the peripheral request outputs open. The conformance harness connects the behavioral peripheral model instead. |
-| Original course test source | The specification's I/O and integration tests T31 through T40 were not present in the checkout. The named files in that range are team FPU programs. |
-| Verilator | Not available in this session, so Verilator lint was not run. |
-| Synthesis timing | No synthesis timing tool was available. No clock frequency or physical critical path delay is reported. |
-| Linux or macOS validation | Commands are supplied below, but this Windows session had no Linux shell, so those commands were not run here. |
-| Waveform regeneration | The VCDs were converted to SVG with a temporary helper outside the repository. The directed assembly sources and converter were not retained in the source tree. |
-
-## 17. How to run
-
-Run commands from the project root. The following Windows PowerShell commands were checked with the installed Python and Icarus tools in this session.
+Run commands from the repository root. On Windows PowerShell:
 
 ```powershell
 python scripts\run_unit_tests.py
@@ -633,7 +921,15 @@ python scripts\run_conformance.py T05_addition_carry
 python scripts\run_conformance.py T05_addition_carry --vcd build\checks\T05_addition_carry.vcd
 ```
 
-The random ALU bench can be compiled and run directly:
+To run a single module bench and open GTKWave with the selected signals loaded:
+
+```powershell
+.\scripts\run_rtl_wave.ps1 -Module alu
+```
+
+Replace `alu` with a supported module name: `register_file`, `flags_reg`, `prog_counter`, `instr_decoder`, `instr_memory`, `data_memory`, `control_unit`, `io_bus`, `dsd8_cpu`, `dsd8_top`, `fpu_top`, `fpu_add`, or `fpu_mul`. Run one command at a time and close the GTKWave window before starting the next one. Files are created under `build\waves\<module>\`. `fpu_add` and `fpu_mul` use the shared `tb_fpu` bench.
+
+To run the constrained random ALU bench directly:
 
 ```powershell
 New-Item -ItemType Directory -Force build | Out-Null
@@ -641,37 +937,23 @@ New-Item -ItemType Directory -Force build | Out-Null
 & C:\iverilog\bin\vvp.exe build\alu_random.vvp
 ```
 
-The `--vcd` command writes a raw waveform from Icarus for one checked in test. It does not recreate the report's SVG files. Recreating those figures requires reconstructing the scratch assembly cases and the temporary VCD to SVG converter.
+## 17. References
 
-Equivalent commands for Linux or macOS are:
+Table 28 lists the project and external references used to support this report.
 
-```bash
-python3 scripts/run_unit_tests.py
-python3 scripts/run_conformance.py
-python3 scripts/run_conformance.py T05_addition_carry
-python3 scripts/run_conformance.py T05_addition_carry --vcd build/checks/T05_addition_carry.vcd
-mkdir -p build
-iverilog -g2005 -s tb_alu_random -o build/alu_random.vvp rtl/alu.v tb/tb_alu_random.v
-vvp build/alu_random.vvp
-```
+**Table 28. References used in this report.**
 
-
-## 18. Video
-
-Video link: To be added.
-
-
-## 19. References
-
-| Reference | Basis |
+| Reference | Use in this report |
 |---|---|
-| [DSD 8 Processor Project Specification](DSD8-Processor-Project-Specification.pdf) | Frozen architecture, requirements, milestone descriptions, trace contract and worked examples |
-| Repository RTL, testbenches, scripts and programs | Implementation and verification evidence cited in this report |
-| Icarus Verilog documentation | Tool used to compile and run the RTL |
-| IEEE 754 floating point arithmetic standard | Binary16 format context for the team FPU add on |
-| IEEE 1364 Verilog language reference | Verilog syntax and simulation model context |
+| [`DSD8-Processor-Project-Specification.pdf`](DSD8-Processor-Project-Specification.pdf) | Frozen architecture, instruction formats, requirements, I/O behavior, milestones, and trace contract |
+| [`rtl/`](rtl/) and [`tb/`](tb/) | Implemented modules and self checking tests |
+| [`tools/dsd8asm.py`](tools/dsd8asm.py) and [`tools/dsd8sim.py`](tools/dsd8sim.py) | Program assembly and reference trace generation |
+| [`tests/conformance/README.md`](tests/conformance/README.md) | Origin and purpose of the checked in test programs |
+| [Icarus Verilog documentation](https://steveicarus.github.io/iverilog/) | Verilog compilation and simulation tool reference |
+| [IEEE 754-2019 floating point arithmetic standard](https://standards.ieee.org/content/ieee-standards/en/standard/754-2019.html) | Binary16 format context for the team FPU |
+| IEEE 1364 Verilog language reference | Verilog language and simulation semantics |
 
-
+The repository does not record which external web pages individual members consulted during implementation. The links above are references for the tools and standards described here, not a record of each member's browsing history.
 
 
 
