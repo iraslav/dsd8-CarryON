@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="28" y="38" font-family="Arial" font-size="23" font-weight="bold" fill="#102a43">Processor and FPU top level cell counts</text>
+<text x="28" y="64" font-family="Arial" font-size="13" fill="#486581">Logic cells are total cells less reported flip flops.</text>
+<g font-family="Arial" font-size="14" fill="#102a43">
+<text x="32" y="138">dsd8_cpu logic</text><text x="32" y="188">fpu_top logic</text><text x="32" y="258">dsd8_cpu total</text><text x="32" y="308">fpu_top total</text>
+</g>
+<rect x="190" y="118" width="201" height="26" fill="#4a90c2"/><text x="402" y="137" font-family="Arial" font-size="13" fill="#102a43">3,350</text>
+<rect x="190" y="168" width="558" height="26" fill="#8a66aa"/><text x="759" y="187" font-family="Arial" font-size="13" fill="#102a43">9,310</text>
+<rect x="190" y="238" width="332" height="26" fill="#4a90c2"/><text x="533" y="257" font-family="Arial" font-size="13" fill="#102a43">5,537</text>
+<rect x="190" y="288" width="562" height="26" fill="#8a66aa"/><text x="763" y="307" font-family="Arial" font-size="13" fill="#102a43">9,368</text>
+<line x1="190" y1="340" x2="760" y2="340" stroke="#627d98"/>
+<text x="28" y="390" font-family="Arial" font-size="13" fill="#486581">Source: existing Yosys findings. No place and route or timing result is shown.</text>
+</svg>

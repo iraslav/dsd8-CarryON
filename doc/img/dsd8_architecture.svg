@@ -32,7 +32,7 @@
 <text x="320" y="720" font-family="Arial" font-size="13" fill="#486581">dsd8_cpu: fetch, decode, execute, writeback, and retirement</text>
 <path d="M490 178 L545 178" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
 <text x="517.5" y="171.0" text-anchor="middle" font-family="Arial" font-size="11" fill="#334e68">pc and word address</text>
-<path d="M240 176 L345 176" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M345 176 L240 176" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
 <text x="292.5" y="169.0" text-anchor="middle" font-family="Arial" font-size="11" fill="#334e68">instruction address</text>
 <path d="M240 194 L545 194" fill="none" stroke="#334e68" stroke-width="2" marker-end="url(#arrow)"/>
 <text x="392.5" y="187.0" text-anchor="middle" font-family="Arial" font-size="11" fill="#334e68">instruction word</text>
