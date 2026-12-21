@@ -879,6 +879,8 @@ Table 26 gives representative per program cycle counts.
 | `sample02_popcount` | 44 | 45 | 1.023 |
 | `T31_fpu_add_binary16` through `T40_fpu_result_and_status_reads` | 21 each | 30 each | 1.429 |
 
+***Note on CPI: CPI means cycles per instruction, so it is the total cycles divided by the instructions retired. The cycle count of a program is always a whole number, but CPI is an average, so it is usually not a whole number. Our CPU executes one instruction per cycle, so ordinary instructions have a CPI of 1.0. IN and OUT take 2 cycles, which raises the CPI of programs with I/O, for example 1.8 in local04_io. Across all 48 programs, 618 cycles for 512 retired instructions gives a weighted CPI of 1.207. CPI is counted in clock cycles, not time, because no clock frequency was measured.***
+
 The higher program CPI comes from waiting for I/O and polling the FPU status port. A ready local port still uses the CPU request and completion sequence. SLOW_ECHO can add further wait cycles. Ordinary instructions in the tested straight line programs retire on consecutive cycles.
 
 The longest evident combinational path from the RTL is instruction fetch and decode, register address selection, register read, ALU operation, writeback selection, and the register input. This describes the logic sequence in the source; it is not a gate depth or timing report. No synthesis timing tool was used, so no clock frequency or physical delay is claimed.
